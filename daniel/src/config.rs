@@ -13,6 +13,8 @@ pub struct Config {
     pub mentions: MentionsCfg,
     pub find: FindCfg,
     pub connected: ConnectedCfg,
+    pub tasks: TasksCfg,
+    pub sensitivity: SensitivityCfg,
 }
 
 /// `daniel connected`: hops walked, entries shown at most, and the catalogs whose mentions count.
@@ -57,6 +59,21 @@ pub struct CatalogsCfg {
 #[serde(default)]
 pub struct RecordsCfg {
     pub ingest: bool,
+}
+
+/// Operational tasks database, apart from the catalogs. Empty path = `tasks.db` in Daniel's folder.
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(default)]
+pub struct TasksCfg {
+    pub path: String,
+}
+
+/// OPEN: one encrypted database with a sensitivity level on every record. Stays off until the
+/// level names, default clearances, and who assigns a record's level are confirmed.
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(default)]
+pub struct SensitivityCfg {
+    pub enabled: bool,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]

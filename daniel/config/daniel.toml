@@ -58,3 +58,14 @@ catalogs = ["media", "maps", "photos"]
 [core]
 # Daniel's personality (style and priorities, never an exception to the rules). Empty = PROFILE.toml's.
 personality = ""
+
+# Operational tasks (Suzan's actions, Julie's list, regeneration of low-confidence records),
+# apart from the catalogs. Empty path = tasks.db in Daniel's folder.
+[tasks]
+path = ""
+
+# OPEN: one encrypted database with a sensitivity level on every record and a clearance per
+# windup, which Daniel would enforce when serving reads. The level names and count, the default
+# clearances, and who assigns a record's level are still open. Left off until that is confirmed.
+[sensitivity]
+enabled = false

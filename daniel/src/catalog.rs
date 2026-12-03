@@ -17,6 +17,8 @@ const PEOPLE_2: &str = include_str!("../schema/people_002.sql");
 const RECORDS_1: &str = include_str!("../schema/records_001.sql");
 const MAPS_1: &str = include_str!("../schema/maps_001.sql");
 const PHOTOS_1: &str = include_str!("../schema/photos_001.sql");
+const PHOTOS_2: &str = include_str!("../schema/photos_002.sql");
+const RECORDS_2: &str = include_str!("../schema/records_002.sql");
 
 impl Catalog {
     pub const ALL: [Catalog; 5] = [
@@ -52,9 +54,9 @@ impl Catalog {
         match self {
             Catalog::Media => Vec::new(),
             Catalog::People => vec![PEOPLE_1.to_string(), PEOPLE_2.to_string()],
-            Catalog::Records => vec![with_text(RECORDS_1)],
+            Catalog::Records => vec![with_text(RECORDS_1), RECORDS_2.to_string()],
             Catalog::Maps => vec![MAPS_1.to_string()],
-            Catalog::Photos => vec![with_text(PHOTOS_1)],
+            Catalog::Photos => vec![with_text(PHOTOS_1), PHOTOS_2.to_string()],
         }
     }
 

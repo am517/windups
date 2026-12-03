@@ -81,10 +81,88 @@ pub fn add_file(
     }
 }
 
+/// Parses a latitude or longitude from Jack's EXIF fields (a decimal number, or a decimal string).
+pub fn coord(text: &str) -> Option<f64> {
+    let t = text.trim();
+    let (num, rest) = t
+        .split_once(|c: char| c.is_ascii_alphabetic() || c == ' ')
+        .unwrap_or((t, ""));
+    let mut v: f64 = num
+        .trim_end_matches(|c: char| !c.is_ascii_digit() && c != '.' && c != '-' && c != '+')
+        .parse()
+        .ok()?;
+    let r = rest.to_ascii_uppercase();
+    if r.contains('S') || r.contains('W') {
+        v = -v.abs();
+    }
+    if v.is_finite() { Some(v) } else { None }
+}
+
+/// The file Jack (or Larry) is handing over with an item.
+#[derive(Debug, Default, Clone)]
+pub struct FileSpec<'a> {
+    pub path: &'a str,
+    pub hash: Option<&'a str>,
+    pub size: Option<i64>,
+    pub mtime: Option<&'a str>,
+}
+
+/// Latitude and longitude together, or neither. One alone is refused.
+pub fn point(lat: Option<f64>, lon: Option<f64>) -> Result<Option<(f64, f64)>, String> {
+    match (lat, lon) {
+        (Some(a), Some(b)) => Ok(Some((a, b))),
+        (None, None) => Ok(None),
+        _ => Err("point_incomplete: lat and lon must arrive together".into()),
+    }
+}
+
+/// Adds a photo or video item from the fields Jack reads (title, date, point) and stores the file.
+pub fn ingest_file(c: &Connection, it: &Item, file: &FileSpec) -> Result<i64, String> {
+    let id = add_item(c, it)?;
+    add_file(c, id, file.path, file.size, file.mtime, file.hash)?;
+    Ok(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::catalog::{self, Catalog};
+
+    #[test]
+    fn jack_exif_fields_become_a_photo_item() {
+        let d = tempfile::tempdir().unwrap();
+        let c = catalog::open(Catalog::Photos, &d.path().join("photos.db")).unwrap();
+        let path = d.path().join("shot.jpg").to_string_lossy().to_string();
+        std::fs::write(&path, b"x").unwrap();
+        let id = ingest_file(
+            &c,
+            &Item {
+                kind: "photo",
+                title: Some("Harbour"),
+                taken_at: Some("2020:06:01 10:00:00"),
+                point: point(Some(35.0), Some(135.7)).unwrap(),
+                ..Item::default()
+            },
+            &FileSpec {
+                path: &path,
+                size: Some(1),
+                ..FileSpec::default()
+            },
+        )
+        .unwrap();
+        let (title, lat, lon): (String, f64, f64) = c
+            .query_row(
+                "SELECT title, lat, lon FROM photos_items WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(title, "Harbour");
+        assert!((lat - 35.0).abs() < 1e-9 && (lon - 135.7).abs() < 1e-9);
+        assert_eq!(coord("35.0 N"), Some(35.0));
+        assert_eq!(coord("135.7 W"), Some(-135.7));
+        assert!(point(Some(1.0), None).unwrap_err().starts_with("point_incomplete"));
+    }
 
     #[test]
     fn a_file_waits_for_its_hash_and_a_moved_file_keeps_its_row() {

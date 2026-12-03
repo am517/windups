@@ -7,6 +7,7 @@ pub mod chunk_vectors;
 pub mod config;
 pub mod connected;
 pub mod connected_cli;
+pub mod credits;
 pub mod find;
 pub mod find_cli;
 pub mod ingest;
@@ -18,6 +19,7 @@ pub mod receive;
 #[cfg(unix)]
 pub mod serve;
 pub mod store;
+pub mod tasks;
 pub mod text;
 pub mod walter;
 

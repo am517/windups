@@ -44,8 +44,24 @@ pub fn not_embedded(
     .map_err(err)
 }
 
-/// Stores one vector. `content_hash` is the hash of the text that was embedded; if the chunk has
-/// changed since, the vector is refused (`chunk_changed`) rather than stored against new text.
+/// high = a full-quality vector; low = a stand-in from a compressed copy of the same model,
+/// which must be queued for regeneration (coding_guidelines §1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confidence {
+    High,
+    Low,
+}
+
+impl Confidence {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::High => "high",
+            Self::Low => "low",
+        }
+    }
+}
+
+/// Stores one vector at full confidence. See `store_with` to mark a low-confidence stand-in.
 pub fn store(
     c: &Connection,
     catalog: Catalog,
@@ -53,6 +69,29 @@ pub fn store(
     model: Model,
     vector: &[f32],
     content_hash: &str,
+) -> Result<(), String> {
+    store_with(
+        c,
+        catalog,
+        chunk_id,
+        model,
+        vector,
+        content_hash,
+        Confidence::High,
+    )
+}
+
+/// Stores one vector. `content_hash` is the hash of the text that was embedded; if the chunk has
+/// changed since, the vector is refused (`chunk_changed`) rather than stored against new text.
+/// A `Confidence::Low` vector should also be queued for regeneration (`tasks::queue_regeneration`).
+pub fn store_with(
+    c: &Connection,
+    catalog: Catalog,
+    chunk_id: i64,
+    model: Model,
+    vector: &[f32],
+    content_hash: &str,
+    confidence: Confidence,
 ) -> Result<(), String> {
     let n = text_layer(catalog)?;
     if model.id.trim().is_empty() || model.version.trim().is_empty() {
@@ -77,10 +116,10 @@ pub fn store(
     }
     c.execute(
         &format!(
-            "INSERT INTO {n}_vectors(chunk_id, model, model_version, dim, vector, content_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(chunk_id, model, model_version) DO UPDATE SET dim = excluded.dim, vector = excluded.vector, content_hash = excluded.content_hash, created_at = CURRENT_TIMESTAMP"
+            "INSERT INTO {n}_vectors(chunk_id, model, model_version, dim, vector, content_hash, confidence) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(chunk_id, model, model_version) DO UPDATE SET dim = excluded.dim, vector = excluded.vector, content_hash = excluded.content_hash, confidence = excluded.confidence, created_at = CURRENT_TIMESTAMP"
         ),
-        params![chunk_id, model.id, model.version, vector.len() as i64, to_blob(vector), content_hash],
+        params![chunk_id, model.id, model.version, vector.len() as i64, to_blob(vector), content_hash, confidence.as_str()],
     )
     .map(|_| ())
     .map_err(err)
@@ -240,5 +279,39 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn a_low_confidence_vector_is_marked_low() {
+        let d = tempfile::tempdir().unwrap();
+        let c = media_with_chunks(d.path(), &["one"]);
+        let hash = larry::hash::text_hash("one");
+        store_with(
+            &c,
+            Catalog::Media,
+            1,
+            BGE,
+            &[1.0, 0.0],
+            &hash,
+            Confidence::Low,
+        )
+        .unwrap();
+        let conf: String = c
+            .query_row(
+                "SELECT confidence FROM media_vectors WHERE chunk_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(conf, "low");
+        store(&c, Catalog::Media, 1, BGE, &[1.0, 0.0], &hash).unwrap();
+        let conf: String = c
+            .query_row(
+                "SELECT confidence FROM media_vectors WHERE chunk_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(conf, "high", "a full-quality rewrite replaces the stand-in");
     }
 }

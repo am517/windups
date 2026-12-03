@@ -13,6 +13,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/007_work_ids_walter.sql"),
     include_str!("../schema/008_windup_state.sql"),
     include_str!("../schema/009_text_layer_model_version.sql"),
+    include_str!("../schema/010_media_people.sql"),
+    include_str!("../schema/011_vector_confidence.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with
