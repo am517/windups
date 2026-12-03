@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/009_text_layer_model_version.sql"),
     include_str!("../schema/010_media_people.sql"),
     include_str!("../schema/011_vector_confidence.sql"),
+    include_str!("../schema/012_sensitivity.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with
@@ -30,7 +31,20 @@ pub fn latest_version() -> i64 {
     MIGRATIONS.len() as i64
 }
 
-/// Open (creating folders and file if needed) and migrate.
+/// Open an encrypted database file (SQLCipher AES-256, or ChaCha20 when selected), then migrate.
+/// The key is never logged.
+pub fn open_encrypted(
+    path: &Path,
+    key: &crate::crypto::Secret,
+    cipher: crate::crypto::FileCipher,
+) -> Result<Connection, String> {
+    let mut conn = crate::crypto::store::open(path, key, cipher)?;
+    migrate(&mut conn)?;
+    Ok(conn)
+}
+
+/// Open (creating folders and file if needed) and migrate. Unencrypted; tests and
+/// tools that do not hold a file key use this. Production catalogs use `open_encrypted`.
 pub fn open(path: &Path) -> Result<Connection, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
