@@ -4,7 +4,7 @@ Kate is the image windup. Drafted Nov 26, 2026 from existing sources only; updat
 ## 1. Purpose
 - Name: Kate · Personality: Utilitarian (NAMES.md)
 - Function: converts artwork: JPEG for embedding in media files, JPEG XL for the archive (PROFILE.toml; QUESTIONS.md answer 3, Oct 28).
-- Workspace: own folder, one binary, one encrypted DB `kate.db` (coding_guidelines §4).
+- Workspace: own folder, one binary, one encrypted DB `kate.db` (coding_guidelines §4). Saved files follow the user-accessible-files rule.
 
 ## 2. Rules (from the sources)
 - Embedded art is JPEG that common players read (PROFILE success check 1).
@@ -17,5 +17,5 @@ Kate is the image windup. Drafted Nov 26, 2026 from existing sources only; updat
 ## 3. Open questions
 1. **Non-JPEG sources** (PNG, WebP): JPEG XL lossless from pixels, or lossy at what quality?
 2. **Embed JPEG**: what maximum size/dimensions and quality? PNG sources re-encoded to JPEG, or embedded as PNG (MP4 allows PNG)?
-3. **Where the archive lives**: in Kate's folder, or handed to someone (Daniel's raw_dir, George)? Windups never write outside their own folder.
+3. **Where the archive lives.** **DECIDED (2026-12-03):** the JPEG XL archive lives in Kate's own folder by default, and the location and folder structure are configurable. Files stay user-accessible (coding_guidelines §4).
 4. **Who calls her**: Jack after fetching art, Lauren before embedding, or both?

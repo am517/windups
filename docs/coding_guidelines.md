@@ -62,7 +62,7 @@
  - As few dependencies as necessary
  - Only well-made crates that serve a specific purpose and would be hard to reimplement (e.g. SQLite, TLS/HTTP, TOML parsing, fuzzy matching).
  - Never add a dependency just to make code shorter.
- - Chinese software and models (rule changed Nov 27): allowed only if (A) they get no money or support from us (free) and (B) they don't phone home (no telemetry or network calls, verified or blocked), and only when clearly better than the alternatives
+ - Chinese software and models (rule changed Dec 3): allowed if (A) using them gives no money or support to China and (B) they don't phone home (no telemetry or network calls, verified or blocked)
  - Runtimes (decided Nov 27): llama.cpp is the default runtime for all models (LLMs and embeddings); ONNX Runtime and Candle only if needed. In general: the most efficient and most universal option with the fewest dependencies
  - A C or C++ library is allowed as a dependency when no Rust version exists (e.g. libjxl for lossless JPEG to JPEG XL); all new code is Rust.
  - Always use the latest versions of dependencies and tools where possible; always install Rust with rustup (latest stable); check for updates now and then
@@ -106,7 +106,8 @@
  - Each windup lives in its own folder where the folder is the name of the windup
  - A windup consists of one binary and one encrypted SQLite DB
  - Each windup makes its own checked snapshots of its database, then hands them to George, the backup windup, who organizes and cares for them outside the windup folder.
- - Windups never write outside their own folder, with two exceptions: backups and the unlock (master) key, which both live outside the windup folder.
+ - Windups never write outside their own folder, except backups, the unlock (master) key, and a user-chosen location for saved files (see Saved files, below).
+ - Saved files (DECIDED, Dec 3): whenever a windup saves files, they must be user-accessible. Each kind of saved file has a sane default location (inside that windup's folder) and a user-chosen location and folder structure in config.
  - Default data root: `~/Library/Application Support/Windups/<name>` on macOS; `$XDG_DATA_HOME/windups/<name>` or `~/.local/share/windups/<name>` on Linux
  - Windups don't assume a default location, but they do assume a standard windup file structure in their windup folder (windup folders can be arbitrarily moved)
  - Keep all records, even after sync with Daniel or performing an action

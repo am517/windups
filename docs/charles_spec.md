@@ -30,8 +30,9 @@ example one month), a count (for example until 5 are obtained), and so on. If th
 the warrant does not end.
 
 ## 4. Settings (PROPOSED)
-- Download location: set by the user; default inside Charles's own folder. Once Daniel has
-  ingested an item, it moves out of that folder promptly.
+- Download location (DECIDED with the saved-files rule, 2026-12-03): user-accessible, with a
+  sane default inside Charles's own folder, and a user-chosen location and folder structure in
+  config. Once Daniel has ingested an item, it moves out of the download folder promptly.
 - Tools: yt-dlp, aria2, wget and curl, plus the internetarchive `ia` CLI and rclone (suggested).
   The most efficient tool available is preferred; each is optional and detected at runtime.
 - Search: **OPEN** (the owner is undecided; resource use matters). SearXNG is fairly light (a small

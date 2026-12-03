@@ -180,7 +180,7 @@ model id and version, or one made from text that has since changed (`chunk_chang
 ranks within one model and version.
 
 Tom's model: not chosen. bge-m3 (BAAI, China) is back among the candidates under the conditions in
-coding_guidelines §3 (free, no phoning home, clearly better). See `docs/tom_spec.md` for the
+coding_guidelines §3 (no money or support to China, no phoning home). See `docs/tom_spec.md` for the
 proposed bake-off.
 
 Low-confidence vectors (coding_guidelines §1): a vector made by a compressed copy of the chosen
@@ -241,6 +241,9 @@ All of this is **PROPOSED**; nothing is built.
 
 **Decided (2026-11-27):** both move into Daniel later. Plan only:
 [daniel_migration_plan.md](daniel_migration_plan.md). Those databases are not touched.
+**DECIDED (2026-12-03):** re-embed the notes whenever the vectors change (expected until the first
+solid release). Keep the old notes until a verified lossless replacement exists: Julie's match
+check proves it, then the owner approves. There is no fixed clock.
 
 ## 11. Isolation
 
