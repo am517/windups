@@ -61,6 +61,7 @@ Every named windup has a crate. The name registry is [`NAMES.md`](NAMES.md).
 | Ben | builds: rebuilds the windups for new platforms; fetches and installs a missing windup when Oliver asks | stub crate | — |
 | Rover | refining: proposes and tests improvements to other windups, within their profiles; never applies unreviewed | stub crate | — |
 | Beth | trains LoRAs from each windup's training phrases and parameters | stub crate | — |
+| Olivia | timestamped subtitles by speech-to-text when they are missing | stub crate | — |
 
 ## Build order
 

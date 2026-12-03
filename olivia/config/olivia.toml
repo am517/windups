@@ -1,0 +1,34 @@
+# Algorithm and path names only, never a key. Models are never downloaded.
+
+# DECIDED (Dec 3): approved for now, changeable later.
+[models]
+# First is preferred for English and European languages; second for Japanese and wider coverage.
+speech = ["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo"]
+# "binary" = a configured whisper.cpp / llama.cpp-style CLI. "server" = an already-running HTTP API.
+backend = "binary"
+# Empty = look up the name on PATH (whisper-cli, parakeet-cli, nemo-speech, …).
+binary = ""
+# Base URL when backend = "server". Empty until one is set.
+server = ""
+
+# Local GGUF / weight paths, keyed by the names in `speech`. Empty = not on this machine yet.
+[models.files]
+# "parakeet-tdt-0.6b-v3" = ""
+# "whisper-large-v3-turbo" = ""
+
+# DECIDED (Dec 3): Sortformer v2, with a configurable fallback above four speakers.
+[speakers]
+diarizer = "sortformer-v2"
+# "pyannote-community-1" or "clustering"
+above_four = "pyannote-community-1"
+max_sortformer = 4
+
+# User-accessible saved files: default inside Olivia's folder; set these to choose another place
+# and layout (coding_guidelines §4).
+[files]
+# Empty = <olivia-folder>/subtitles/
+subtitles_dir = ""
+
+[language]
+# "auto" after indicators is the default.
+fallback = "auto"

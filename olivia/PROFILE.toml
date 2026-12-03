@@ -1,0 +1,21 @@
+name = "olivia"
+role = "subtitles"
+summary = "Olivia makes timestamped subtitles by speech-to-text when they are missing, and only verifies them when they already exist."
+purpose = "Give a video or recording usable timed text so Tom and Sammy can work from it."
+personality = "TBD"
+personality_status = "proposed"  # set = chosen by the owner ("work in progress" while names may change); proposed = a draft
+status = "stub"
+reads = ["video and audio files", "existing subtitles"]
+writes = ["timestamped transcripts (via Daniel)"]
+
+[[success_checks]]
+check = "existing usable subtitles are verified and not overwritten"
+test = "olivia/src/subtitles.rs::usable_subtitles_are_accepted_and_empty_ones_are_not"
+
+[[success_checks]]
+check = "language comes from indicators first, then auto-detection"
+test = "olivia/src/language.rs::indicators_win_over_auto_and_unknown_falls_back_to_auto"
+
+[[success_checks]]
+check = "--dry-run prints the planned command and never starts a model"
+test = "olivia/src/runner.rs::dry_run_prints_the_plan_and_does_not_run_the_binary"
