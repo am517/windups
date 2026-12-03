@@ -46,6 +46,9 @@ pub fn human(profile: &str, version: &str, usage: &str, commands: &[(&str, &str)
             o.push_str(&format!("  {name:width$}  {does}\n"));
         }
     }
+    o.push_str(
+        "\nUniversal flags: -j/--json; --dry-run/-n (change nothing; say what would happen)\n",
+    );
     o.push_str(&format!("\nI can: {}\n", s("purpose")));
     if s("status") == "stub" {
         o.push_str("I can't yet: anything beyond this help; I'm a stub\n");
@@ -69,22 +72,38 @@ pub fn stub_main(version: &str, profile: &str, args: &[String]) -> i32 {
         .ok()
         .and_then(|t| t.get("name").and_then(|v| v.as_str()).map(str::to_string))
         .unwrap_or_default();
-    if let Some(as_json) = requested(args) {
+    let (flags, rest) = super::flags::Flags::take(args);
+    let mut look = rest.clone();
+    if flags.json {
+        look.push("-j".into());
+    }
+    if let Some(as_json) = requested(&look) {
         if as_json {
             println!("{}", json(profile, version, &[]));
         } else {
             print!(
                 "{}",
-                human(profile, version, &format!("{name} -h [-j] | -V"), &[])
+                human(
+                    profile,
+                    version,
+                    &format!("{name} [--dry-run] -h [-j] | -V"),
+                    &[]
+                )
             );
         }
         return 0;
     }
-    if args.iter().any(|a| a == "-V" || a == "--version") {
+    if rest.iter().any(|a| a == "-V" || a == "--version") {
         println!("{name} {version}");
         return 0;
     }
-    eprintln!("{name}: I'm a stub, so I only answer -h/--help (add -j for JSON) and -V/--version");
+    if rest.is_empty() && flags.dry_run {
+        println!("{name}: dry run: I'm a stub, so nothing would happen");
+        return 0;
+    }
+    eprintln!(
+        "{name}: I'm a stub, so I only answer -h/--help (add -j for JSON), -V/--version and --dry-run"
+    );
     2
 }
 
@@ -123,6 +142,10 @@ mod tests {
         assert!(h.starts_with("beth 0.1.0: Beth trains LoRAs."), "{h}");
         assert!(h.contains("Usage: beth -h [-j] | -V"), "{h}");
         assert!(h.contains("Commands: none yet"), "{h}");
+        assert!(
+            h.contains("Universal flags: -j/--json; --dry-run/-n"),
+            "{h}"
+        );
         assert!(h.contains("I can: Train LoRAs."), "{h}");
         assert!(h.contains("I can't yet:"), "{h}");
     }

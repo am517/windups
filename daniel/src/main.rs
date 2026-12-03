@@ -4,16 +4,16 @@ fn main() {
         let commands = [
             (
                 "ingest",
-                "load handoff JSON files (or - for stdin) into media.db (ingest [--db PATH] FILE... | -)",
+                "load handoff JSON files (or - for stdin) into media.db (ingest [--db PATH] [--dry-run] FILE... | -)",
             ),
             ("accept", "same as ingest"),
             (
                 "connected",
-                "everything connected to a person, place, thing, idea or topic (connected [--id N] [--depth N] [-j] NAME)",
+                "everything connected to a person, place, thing, idea or topic (connected [--id N] [--depth N] [-j] [--dry-run] NAME)",
             ),
             (
                 "find",
-                "word search over the catalogs, a short candidate list (find [--catalog NAME]... [--limit N] [-j] WORDS...)",
+                "word search over the catalogs, a short candidate list (find [--catalog NAME]... [--limit N] [-j] [--dry-run] WORDS...)",
             ),
             (
                 "serve",
@@ -27,7 +27,7 @@ fn main() {
                 windups::base::help::json(daniel::PROFILE, v, &commands)
             );
         } else {
-            let usage = "daniel ingest|accept [--db PATH] FILE...|- | daniel find [--catalog NAME]... [--limit N] [-j] WORDS... | daniel connected [--id N] [--depth N] [-j] NAME | daniel serve [--socket PATH] [--db PATH] | daniel -h [-j]";
+            let usage = "daniel ingest|accept [--db PATH] [--dry-run] FILE...|- | daniel find [--catalog NAME]... [--limit N] [-j] [--dry-run] WORDS... | daniel connected [--id N] [--depth N] [-j] [--dry-run] NAME | daniel serve [--socket PATH] [--db PATH] | daniel -h [-j]";
             print!(
                 "{}",
                 windups::base::help::human(daniel::PROFILE, v, usage, &commands)
@@ -35,28 +35,39 @@ fn main() {
         }
         return;
     }
+    let (flags, args) = windups::base::flags::Flags::take(&args);
+    let sub = |rest: &[String]| -> Vec<String> {
+        let mut s = rest.to_vec();
+        if flags.dry_run {
+            s.push("--dry-run".into());
+        }
+        if flags.json {
+            s.push("-j".into());
+        }
+        s
+    };
     match args.first().map(String::as_str) {
         Some("serve") => {
-            if let Err(e) = daniel::serve::run(&args[1..]) {
+            if let Err(e) = daniel::serve::run(&sub(&args[1..])) {
                 eprintln!("daniel: {e}");
                 std::process::exit(if e.starts_with("usage:") { 2 } else { 1 });
             }
         }
-        Some("connected") => match daniel::connected_cli::run(&args[1..]) {
+        Some("connected") => match daniel::connected_cli::run(&sub(&args[1..])) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("daniel: {e}");
                 std::process::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
-        Some("find") => match daniel::find_cli::run(&args[1..]) {
+        Some("find") => match daniel::find_cli::run(&sub(&args[1..])) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("daniel: {e}");
                 std::process::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
-        Some("ingest" | "accept") => match daniel::ingest::run(&args[1..]) {
+        Some("ingest" | "accept") => match daniel::ingest::run(&sub(&args[1..])) {
             Ok((s, 0)) => print!("{s}"),
             Ok((s, n)) => {
                 print!("{s}");

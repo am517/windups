@@ -5,7 +5,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 
 /// The command line, without the "usage:" label (help adds its own).
-pub const COMMAND_LINE: &str = "larry hash [--full] [-j] FILE... | larry -h [-j]";
+pub const COMMAND_LINE: &str = "larry hash [--full] [-j] [--dry-run] FILE... | larry -h [-j]";
 
 pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}")
@@ -28,6 +28,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
         match a.as_str() {
             "--full" => r.full = true,
             "-j" | "--json" => r.json = true,
+            "--dry-run" | "-n" => {}
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
             s => r.files.push(PathBuf::from(s)),
         }

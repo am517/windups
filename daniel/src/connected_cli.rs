@@ -5,7 +5,7 @@ use crate::connected::{self, Entity, Linked, Mention};
 use std::fmt::Write;
 
 pub fn usage() -> &'static str {
-    "usage: daniel connected [--id N] [--depth N] [--catalog NAME]... [--limit N] [-j] NAME"
+    "usage: daniel connected [--id N] [--depth N] [--catalog NAME]... [--limit N] [-j] [--dry-run] NAME"
 }
 
 #[derive(Debug, PartialEq)]
@@ -59,6 +59,7 @@ pub fn parse(args: &[String], cfg: &ConnectedCfg) -> Result<Request, String> {
                 }
             }
             "-j" | "--json" => r.json = true,
+            "--dry-run" | "-n" => {}
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
             s => words.push(s.to_string()),
         }

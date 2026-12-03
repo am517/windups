@@ -3,7 +3,7 @@ fn main() {
     if let Some(as_json) = windups::base::help::requested(&args) {
         let commands = [(
             "hash",
-            "print each file's content hash, partial by default (hash [--full] [-j] FILE...)",
+            "print each file's content hash, partial by default (hash [--full] [-j] [--dry-run] FILE...)",
         )];
         let v = env!("CARGO_PKG_VERSION");
         if as_json {
@@ -19,9 +19,17 @@ fn main() {
         }
         return;
     }
+    let (flags, args) = windups::base::flags::Flags::take(&args);
+    let mut sub = args.get(1..).unwrap_or(&[]).to_vec();
+    if flags.dry_run {
+        sub.push("--dry-run".into());
+    }
+    if flags.json {
+        sub.push("-j".into());
+    }
     match args.first().map(String::as_str) {
         Some("hash") => {
-            let r = match larry::cli::parse(&args[1..]) {
+            let r = match larry::cli::parse(&sub) {
                 Ok(r) => r,
                 Err(e) => {
                     eprintln!("larry: {e}");

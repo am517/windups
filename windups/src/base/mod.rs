@@ -16,7 +16,7 @@
 //! - `personality`: the one-trait personality and its prompt line
 //! - `config`: the `[core]` config table and showing a config with secrets hidden
 //! - `relationships`: `[relationships]` in config (assistant, matchmaker, database, llm); lookup and isolation fallbacks
-//! - `flags`: universal `--windup`/`-w` and `--json`/`-j`
+//! - `flags`: universal `--windup`/`-w`, `--json`/`-j` and `--dry-run`/`-n`
 //! - `help`: `-h/--help` (and `-h -j`): usage, commands, what I can and can't do
 pub mod audit;
 pub mod commands;

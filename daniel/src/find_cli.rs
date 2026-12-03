@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 
 pub fn usage() -> &'static str {
-    "usage: daniel find [--catalog NAME]... [--limit N] [--db PATH] [-j] WORDS..."
+    "usage: daniel find [--catalog NAME]... [--limit N] [--db PATH] [-j] [--dry-run] WORDS..."
 }
 
 #[derive(Debug, PartialEq)]
@@ -55,6 +55,7 @@ pub fn parse(args: &[String], cfg: &FindCfg) -> Result<Request, String> {
             }
             "--db" => r.media_db = val()?,
             "-j" | "--json" => r.json = true,
+            "--dry-run" | "-n" => {}
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
             s => words.push(s.to_string()),
         }
