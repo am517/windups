@@ -10,6 +10,8 @@ repository.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"
+ureq = { version = "3", features = ["json"] }
+windups.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

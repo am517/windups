@@ -42,6 +42,48 @@ impl Report {
     }
 }
 
+/// One line per model, plus any missed queries.
+pub fn human(reports: &[Report]) -> String {
+    let mut s = String::new();
+    for r in reports {
+        s.push_str(&format!("{}: {}/{} hits", r.model, r.hits, r.total));
+        if r.all_correct() {
+            s.push_str(" (all correct)\n");
+        } else {
+            s.push('\n');
+            for m in &r.missed {
+                s.push_str(&format!(
+                    "  missed '{}': expected {}, got {}\n",
+                    m.query,
+                    m.expected,
+                    m.got.join(", ")
+                ));
+            }
+        }
+    }
+    s
+}
+
+pub fn json(reports: &[Report]) -> String {
+    let v: Vec<serde_json::Value> = reports
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "model": r.model,
+                "hits": r.hits,
+                "total": r.total,
+                "all_correct": r.all_correct(),
+                "missed": r.missed.iter().map(|m| serde_json::json!({
+                    "query": m.query,
+                    "expected": m.expected,
+                    "got": m.got,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    serde_json::json!({ "v": 1, "reports": v }).to_string()
+}
+
 /// Load a passage set from a JSON file (`{ "passages": [ { "id", "text", "queries" } ] }`).
 pub fn load(path: &Path) -> Result<PassageSet, String> {
     let s = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;

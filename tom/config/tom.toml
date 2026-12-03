@@ -14,3 +14,14 @@ models = [
   "arctic-embed-l-v2.0",
   "bge-m3",
 ]
+
+# How to call llama.cpp: "binary" (llama-embedding, one process per model; this is the
+# one-command bake-off) or "server" (POST to an already-running llama-server --embedding).
+backend = "binary"
+binary = "llama-embedding"
+server = "http://127.0.0.1:8080"
+
+# GGUF path for each name in `models`. Required for backend = "binary". Example:
+# [bakeoff.files]
+# "multilingual-e5-large" = "~/Library/Application Support/windups/tom/models/multilingual-e5-large.gguf"
+[bakeoff.files]
