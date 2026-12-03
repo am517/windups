@@ -64,8 +64,23 @@ personality = ""
 [tasks]
 path = ""
 
-# OPEN: one encrypted database with a sensitivity level on every record and a clearance per
-# windup, which Daniel would enforce when serving reads. The level names and count, the default
-# clearances, and who assigns a record's level are still open. Left off until that is confirmed.
+# DECIDED (Dec 3): public, private, secret; default private. The owner assigns; windups only
+# suggest. Daniel enforces clearance on reads. Missing names default to private.
 [sensitivity]
-enabled = false
+enabled = true
+default_level = "private"
+
+[sensitivity.clearances]
+daniel = "secret"
+julie = "secret"
+jack = "private"
+walter = "private"
+tom = "private"
+larry = "private"
+
+# Crypto algorithm names only (never a key). See docs/identity_and_security.md.
+[crypto]
+traffic = "rustls-x25519-mlkem"
+pairing = "psk"
+file_cipher = "aes-256"
+secrets_cipher = "chacha20"

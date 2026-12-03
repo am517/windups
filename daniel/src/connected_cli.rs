@@ -5,7 +5,7 @@ use crate::connected::{self, Entity, Linked, Mention};
 use std::fmt::Write;
 
 pub fn usage() -> &'static str {
-    "usage: daniel connected [--id N] [--depth N] [--catalog NAME]... [--limit N] [-j] [--dry-run] NAME"
+    "usage: daniel connected [--id N] [--depth N] [--catalog NAME]... [--limit N] [--as NAME] [-j] [--dry-run] NAME"
 }
 
 #[derive(Debug, PartialEq)]
@@ -16,6 +16,7 @@ pub struct Request {
     pub catalogs: Vec<Catalog>,
     pub limit: usize,
     pub json: bool,
+    pub as_windup: String,
 }
 
 /// Mentions come from `[connected] catalogs`; personal records only when named with `--catalog`.
@@ -27,6 +28,7 @@ pub fn parse(args: &[String], cfg: &ConnectedCfg) -> Result<Request, String> {
         catalogs: Vec::new(),
         limit: cfg.limit,
         json: false,
+        as_windup: String::new(),
     };
     let mut words = Vec::new();
     let mut it = args.iter();
@@ -59,6 +61,7 @@ pub fn parse(args: &[String], cfg: &ConnectedCfg) -> Result<Request, String> {
                 }
             }
             "-j" | "--json" => r.json = true,
+            "--as" => r.as_windup = val()?,
             "--dry-run" | "-n" => {}
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
             s => words.push(s.to_string()),
@@ -130,6 +133,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         });
     };
     let o = look_up(&people, &r)?;
+    let o = crate::sensitivity::filter_connected(&people, o, &cfg.sensitivity, &r.as_windup);
     Ok(if r.json { json(&o) } else { human(&r, &o) })
 }
 

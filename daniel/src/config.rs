@@ -68,12 +68,27 @@ pub struct TasksCfg {
     pub path: String,
 }
 
-/// OPEN: one encrypted database with a sensitivity level on every record. Stays off until the
-/// level names, default clearances, and who assigns a record's level are confirmed.
-#[derive(Deserialize, Debug, Clone, Default)]
+/// DECIDED (Dec 3): three levels, default private. The owner assigns; windups only suggest.
+/// Daniel enforces each windup's clearance on reads.
+#[derive(Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct SensitivityCfg {
     pub enabled: bool,
+    pub default_level: String,
+    pub clearances: std::collections::BTreeMap<String, String>,
+}
+
+impl Default for SensitivityCfg {
+    fn default() -> Self {
+        let mut clearances = std::collections::BTreeMap::new();
+        clearances.insert("julie".into(), "secret".into());
+        clearances.insert("daniel".into(), "secret".into());
+        Self {
+            enabled: true,
+            default_level: "private".into(),
+            clearances,
+        }
+    }
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]

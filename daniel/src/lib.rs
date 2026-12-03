@@ -16,6 +16,7 @@ pub mod mentions;
 pub mod people;
 pub mod photos;
 pub mod receive;
+pub mod sensitivity;
 #[cfg(unix)]
 pub mod serve;
 pub mod store;

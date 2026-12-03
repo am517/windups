@@ -161,7 +161,11 @@ mod tests {
         assert!((lat - 35.0).abs() < 1e-9 && (lon - 135.7).abs() < 1e-9);
         assert_eq!(coord("35.0 N"), Some(35.0));
         assert_eq!(coord("135.7 W"), Some(-135.7));
-        assert!(point(Some(1.0), None).unwrap_err().starts_with("point_incomplete"));
+        assert!(
+            point(Some(1.0), None)
+                .unwrap_err()
+                .starts_with("point_incomplete")
+        );
     }
 
     #[test]

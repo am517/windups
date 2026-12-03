@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 
 pub fn usage() -> &'static str {
-    "usage: daniel find [--catalog NAME]... [--limit N] [--db PATH] [-j] [--dry-run] WORDS..."
+    "usage: daniel find [--catalog NAME]... [--limit N] [--db PATH] [--as NAME] [-j] [--dry-run] WORDS..."
 }
 
 #[derive(Debug, PartialEq)]
@@ -16,6 +16,8 @@ pub struct Request {
     pub media_db: String,
     pub json: bool,
     pub words: String,
+    /// Windup whose clearance is applied; empty = the owner (sees every level).
+    pub as_windup: String,
 }
 
 /// Catalogs default to `[find] catalogs`; personal records only when named with `--catalog`.
@@ -26,6 +28,7 @@ pub fn parse(args: &[String], cfg: &FindCfg) -> Result<Request, String> {
         media_db: String::new(),
         json: false,
         words: String::new(),
+        as_windup: String::new(),
     };
     let mut words = Vec::new();
     let mut it = args.iter();
@@ -54,6 +57,7 @@ pub fn parse(args: &[String], cfg: &FindCfg) -> Result<Request, String> {
                     .ok_or(format!("--limit needs a number above 0, not {v}"))?;
             }
             "--db" => r.media_db = val()?,
+            "--as" => r.as_windup = val()?,
             "-j" | "--json" => r.json = true,
             "--dry-run" | "-n" => {}
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
@@ -91,7 +95,22 @@ pub fn run(args: &[String]) -> Result<String, String> {
         let path = catalog::locate(*c, &cfg.catalogs, &dir, &media);
         let found = find::open_read_only(&path).and_then(|conn| match conn {
             None => Err("no catalog yet".to_string()),
-            Some(conn) => find::in_catalog(&conn, *c, &q, r.limit),
+            Some(conn) => {
+                let mut hits = find::in_catalog(&conn, *c, &q, r.limit)?;
+                let who = if r.as_windup.is_empty() {
+                    None
+                } else {
+                    Some(r.as_windup.as_str())
+                };
+                crate::sensitivity::retain_hits(
+                    &conn,
+                    *c,
+                    &mut hits,
+                    crate::sensitivity::clearance(&cfg.sensitivity, who),
+                    crate::sensitivity::default_level(&cfg.sensitivity),
+                );
+                Ok(hits)
+            }
         });
         match found {
             Ok(h) => lists.push(h),
