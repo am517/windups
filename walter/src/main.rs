@@ -1,7 +1,7 @@
-const USAGE: &str = "walter [note | pending | patrol [--all] [--wake CAPABILITY]] [--db PATH] [--config PATH] | audit | status | health | backup | log | help | talk WORDS... | -h [-j]";
+const USAGE: &str = "walter [note | pending | patrol [--all] [--wake CAPABILITY]] [--db PATH] [--config PATH] | links [--dry-run] | audit | status | health | backup | log | help | talk WORDS... | -h [-j]";
 
 /// Walter's own commands, after the universal ones.
-const OWN: [(&str, &str); 4] = [
+const OWN: [(&str, &str); 5] = [
     (
         "pending",
         "list unfinished work; read-only, nobody is called",
@@ -12,6 +12,10 @@ const OWN: [(&str, &str); 4] = [
     ),
     ("note", "same as patrol"),
     ("audit", "read-only checks of every windup's database"),
+    (
+        "links",
+        "check cross-catalog links and add dangling ones to Julie's task list (links [--dry-run])",
+    ),
 ];
 
 fn main() {
@@ -36,12 +40,20 @@ fn main() {
         }
         return;
     }
+    let (flags, args) = windups::base::flags::Flags::take(&args);
     if walter::universal::is_command(&args) {
         std::process::exit(walter::universal::main(&args));
     }
     let r = match args.first().map(String::as_str) {
         Some(cmd @ ("pending" | "patrol" | "note")) => {
             walter::run(cmd, &args[1..], &walter::caller::Process)
+        }
+        Some("links") => {
+            let mut rest = args[1..].to_vec();
+            if flags.dry_run {
+                rest.push("--dry-run".into());
+            }
+            walter::links::cli(&rest)
         }
         _ => Err(format!("usage: {USAGE}")),
     };

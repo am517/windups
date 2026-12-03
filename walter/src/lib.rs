@@ -5,6 +5,7 @@ pub mod audit;
 pub mod caller;
 pub mod config;
 pub mod discover;
+pub mod links;
 pub mod patrol;
 pub mod universal;
 
@@ -17,6 +18,7 @@ pub struct Args {
     pub config: Option<PathBuf>,
     pub all: bool,
     pub wake: Vec<String>,
+    pub dry_run: bool,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
@@ -25,6 +27,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         config: None,
         all: false,
         wake: vec![],
+        dry_run: false,
     };
     let mut it = args.iter();
     while let Some(x) = it.next() {
@@ -34,6 +37,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--db" => a.db = Some(val()?.into()),
             "--config" => a.config = Some(val()?.into()),
             "--wake" => a.wake.push(val()?),
+            "--dry-run" | "-n" => a.dry_run = true,
             o => return Err(format!("unknown argument: {o}")),
         }
     }
