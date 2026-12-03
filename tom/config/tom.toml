@@ -1,0 +1,16 @@
+# Tom's defaults. Override in the user's Tom config.
+
+# Embedding-model bake-off (the test is decided; the run waits on the passage set).
+# Runtime is llama.cpp. Models are not downloaded from this file.
+[bakeoff]
+runtime = "llama.cpp"
+# How many top hits must include the expected passage.
+top_k = 1
+# Path to a JSON passage set (see tom::score). Empty = not configured; the run does not start.
+passages = ""
+models = [
+  "multilingual-e5-large",
+  "EmbeddingGemma",
+  "arctic-embed-l-v2.0",
+  "bge-m3",
+]

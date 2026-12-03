@@ -1,5 +1,8 @@
 //! Tom, the vector windup (stub). Embeds texts (Mary's summary first, else the description) for
 //! meaning search; vectors go to the shared `vectors` table via Daniel.
+pub mod config;
+pub mod score;
+
 pub const PROFILE: &str = include_str!("../PROFILE.toml");
 
 pub trait Embedder {

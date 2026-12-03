@@ -1116,6 +1116,12 @@ dependencies = [
 [[package]]
 name = "tom"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
 
 [[package]]
 name = "toml"
@@ -1278,6 +1284,7 @@ dependencies = [
 name = "walter"
 version = "0.1.0"
 dependencies = [
+ "daniel",
  "rusqlite",
  "serde",
  "serde_json",
