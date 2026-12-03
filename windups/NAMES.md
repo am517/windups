@@ -71,7 +71,7 @@ None yet.
 | Ben | rebuilds windups for new platforms; fetches and installs when Oliver asks | Handy | stub | — | 2026-10-28 |
 | Rover | refines other windups within their profiles; never applies unreviewed | Restless | stub | — | 2026-10-28 |
 | Beth | trains LoRAs from each windup's training phrases and parameters | Empathetic | stub | — | 2026-11-05 |
-| Olivia | subtitles: timestamped speech-to-text when they are missing | TBD (proposed) | stub | — | 2026-11-27 |
+| Olivia | subtitles: timestamped speech-to-text when they are missing | Perky | stub | — | 2026-11-27 |
 
 ## Proposed names (no crate yet)
 

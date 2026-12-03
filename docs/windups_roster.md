@@ -38,7 +38,7 @@ Drafted Nov 20, 2026 by Grok Bot. Every name and role is taken from the repo's n
 | Tammy | Super windup: ingests new media by orchestrating the others | Media Buff | stub | 15 |
 | George | Backups: owns backups and checked snapshots, outside the windup folders (#28, unmerged) | Wily | proposed | — |
 | Charles | Downloads material on demand, only with an outstanding warrant; Daniel ingests first (PROPOSED, `docs/charles_spec.md`) | TBD | proposed | — |
-| Olivia | Timestamped subtitles by speech-to-text when missing (`docs/olivia_spec.md`) | TBD (proposed) | stub | — |
+| Olivia | Timestamped subtitles by speech-to-text when missing (`docs/olivia_spec.md`) | Perky | stub | — |
 
 ## Counts and TBDs
 - 23 windups in the NAMES.md Registry, plus 2 under "Proposed names" (George, named Nov 20, personality Wily; Charles, Nov 27) = 25.

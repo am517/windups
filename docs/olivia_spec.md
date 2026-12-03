@@ -3,6 +3,7 @@ Olivia is the subtitle windup (name chosen 2026-11-27; not to be confused with O
 
 ## 1. Purpose
 - Makes timestamped subtitles for a video or recording that has none, using speech-to-text.
+- Personality: **Perky** (DECIDED, 2026-12-03).
 - Workspace: own folder, one binary, one encrypted DB (coding_guidelines §4). Saved files follow the user-accessible-files rule (sane default in her folder; location and folder structure in config).
 
 ## 2. Rules
@@ -28,4 +29,4 @@ Olivia is the subtitle windup (name chosen 2026-11-27; not to be confused with O
 - **Resource courtesy:** she never slows the device to a crawl (base spec §5c).
 
 ## 3. Open questions
-Default models and speaker labels are decided (see §2). Remaining: confirm the trigger and the language-from-indicators-then-auto path; a personality has not been chosen yet.
+Default models, speaker labels, and personality (Perky) are decided (see §1–§2). Remaining: confirm the trigger and the language-from-indicators-then-auto path (still PROPOSED).
