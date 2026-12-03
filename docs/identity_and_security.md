@@ -72,29 +72,27 @@ Ed25519 for identity and X25519 for key exchange are the same choices WireGuard,
 ## Multi-device (saved for later; part of the global core)
 - One windup can run on several devices (e.g. sorting pictures on both a phone and a computer). This is shared core functionality in `windups::base`, built later.
 - Each device gets its own device key, signed by the windup's identity key, so Daniel can tell which device did what and a lost device can be revoked alone.
-- The copies sync with each other over Noise. Records are append-only and signed, so merging is mostly adding what the other side doesn't have yet.
+- The copies sync with each other over rustls (X25519+ML-KEM). Records are append-only and signed, so merging is mostly adding what the other side doesn't have yet.
 - Conflict rules (the same file acted on twice, long offline periods) are designed later.
 - No blockchain: public chains make the data public, charge fees and add delays. Daniel is the shared record.
 
 ## What talking looks like
-- All windup-to-windup communication uses Noise, on the same machine too (`snow` crate, using the pattern WireGuard uses).
-- Why Noise: both sides prove they hold the exact key they were introduced to, and the whole conversation is encrypted. There are no certificates or certificate authority to run, the code is small, and it matches the identity keys windups already have. TLS would need certificate handling made for websites.
-- Same machine: Noise over the Unix socket. OS file permissions stay as an extra layer. (The command line is for humans only.)
-- Across machines (and over Tailscale): Noise over TCP.
-- Message format unchanged: length-prefixed JSON v1, inside Noise.
+- **DECIDED (2026-12-03):** all windup-to-windup communication uses **rustls**, with hybrid post-quantum key exchange **X25519+ML-KEM** (`X25519MLKEM768`, rustls default when the aws-lc-rs provider and `prefer-post-quantum` are on). Same machine included.
+- A **pre-shared key is only for offline pairing**: it wraps the peer's certificate for an out-of-band exchange. Once paired, ordinary traffic is rustls with X25519+ML-KEM, not a standing PSK.
+- Same machine: rustls over the Unix socket. OS file permissions stay as an extra layer. (The command line is for humans only.)
+- Across machines (and over Tailscale): rustls over TCP.
+- Message format unchanged: length-prefixed JSON v1, inside the rustls record.
 - Windups are open about what they're doing, and with Sammy they talk freely to their own user (through Flora when working as a swarm).
 - Toward outsiders (anything not introduced by Flora or the user) they're completely buttoned up and aim to reveal nothing.
 
 ## Crates (minimal, well-made, hard to reimplement)
-`ed25519-dalek`, `x25519-dalek`, `chacha20poly1305`, `argon2` and `hkdf` (RustCrypto), `keyring`, `snow` (Noise, for all windup traffic), `zeroize` (wipes keys from memory), `bip39` (standard recovery-phrase word list). We never write our own cryptography.
+`rustls` with the `aws-lc-rs` provider and `prefer-post-quantum` (X25519MLKEM768; rustls and Amazon, not Chinese), `rcgen` (pairing certificates), `chacha20poly1305` and `aes-gcm` (RustCrypto) for the secrets table and for wrapping a pairing bundle, SQLCipher (AES-256) for the whole database file, `keyring` (OS keychain), `zeroize` (wipes keys from memory). Crypto choices live in config and these dependencies are ordinary crates, easy to bump. We never write our own cryptography. Keys are never logged.
 
 
-## Review (Dec 3): what the code does now, and an open choice
+## Decided (Dec 3): traffic, at rest, and what the code does
 
-This is a review of the current tree, recorded also on the "Review encryption" board card. Nothing listed here is implemented in code yet: no crypto crate is in any `Cargo.toml`, and there are no encrypt or decrypt calls. The design lives in this document and in the Backlog cards "Identity keys, recovery phrase, encrypted secrets" and "Noise transport for all windup-to-windup traffic".
+The earlier review is closed. These are **DECIDED (2026-12-03)**:
 
-- **Traffic, as designed today:** Noise (`snow`), the same pattern WireGuard uses, over a Unix socket on one machine and TCP across machines. The design prefers Noise over TLS because there is no certificate authority and the keys already match how windups introduce each other.
-- **Secrets in the database, as designed today:** a random 256-bit data key, XChaCha20-Poly1305 on the `secrets` table only (not the whole file). The data key is stored wrapped; the master key lives in the OS keychain, or in a 0600 key file when there is no keychain. Planned crates: `ed25519-dalek`, `x25519-dalek`, `chacha20poly1305`, `argon2`, `hkdf`, `keyring`, `snow`, `zeroize`, `bip39`. We never write our own cryptography.
-- **Direction to confirm:** traffic via rustls with a hybrid post-quantum key exchange (X25519+ML-KEM) or a pre-shared key; databases via AES-256 or ChaCha20. Crypto choices belong in config, and the dependencies should be easy to bump.
-
-**OPEN:** keep Noise (`snow`) as designed, switch traffic to rustls with X25519+ML-KEM, or allow a pre-shared key (and when). Whether the whole database file is encrypted (AES-256 or ChaCha20) or only the `secrets` table (XChaCha20-Poly1305, as designed).
+- **Traffic:** rustls with hybrid post-quantum X25519+ML-KEM. A pre-shared key is only for offline pairing (it wraps the peer certificate for an out-of-band exchange). The `snow` / Noise plan is withdrawn.
+- **At rest:** the whole database file is encrypted with a vetted codec (AES-256 via SQLCipher, or ChaCha20 when that codec is selected in config), and the `secrets` table is encrypted on top with a RustCrypto AEAD (AES-256-GCM or XChaCha20-Poly1305, chosen in config). The data key lives in the OS keychain; tests use an in-memory fallback. Keys are never logged.
+- **Sensitivity:** three levels, **public**, **private**, **secret**, default **private**. The owner assigns a record's level; windups may only suggest. Daniel enforces each windup's clearance when serving reads. Default clearances are in config.

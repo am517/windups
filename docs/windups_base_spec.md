@@ -1,6 +1,6 @@
 # Windups base spec (`windups::base`)
 
-The shared core every windup builds on. Rules and reasons are in [coding_guidelines.md](coding_guidelines.md); keys, phrase, trust and Noise are in [identity_and_security.md](identity_and_security.md). This spec lists only what the base provides. Per-windup status lives in each windup's own spec (e.g. [jack_spec.md](jack_spec.md)).
+The shared core every windup builds on. Rules and reasons are in [coding_guidelines.md](coding_guidelines.md); keys, phrase, trust and rustls are in [identity_and_security.md](identity_and_security.md). This spec lists only what the base provides. Per-windup status lives in each windup's own spec (e.g. [jack_spec.md](jack_spec.md)).
 
 ## 1. Global flags
 The syntax is the same on every windup. Each windup implements it compatibly, and a windup may leave out a flag it has no use for. Users never learn different flags for the same idea.
@@ -14,7 +14,7 @@ The syntax is the same on every windup. Each windup implements it compatibly, an
 | `--dry-run` | Change nothing; say what would happen. Decided (Nov 27): every windup has it, and the dry run is recorded on the task |
 | `--no-X` | Off form of every on/off flag; last one wins |
 
-Removed: `-w/--windup` (windups talk to each other directly over Noise, never through the command line), `--caller` (Noise identifies the caller), `--config PATH` (settings live encrypted in the windup's DB).
+Removed: `-w/--windup` (windups talk to each other directly over rustls, never through the command line), `--caller` (rustls identifies the caller), `--config PATH` (settings live encrypted in the windup's DB).
 Flag form: `--flag value` (space form, shown in help); `--flag=value` may also work; no extra prompt, except a credential flag given without a value, which prompts hidden input, and only when a person is running it.
 
 ## 2. Commands
@@ -78,4 +78,4 @@ Daniel activates the other windups for refinements. For works not obtained or pa
 Tom wait; Charles obtains on demand, only with an outstanding warrant, whose source is recorded on the task. Details: daniel_spec §8a, charles_spec.
 
 ## 6. Base modules (today, `windups/src/base/`)
-`layout`, `install`, `schema`, `events`, `snapshot`, `records`, `sync`, `sync_records`, `sync_socket`, `audit`, `commands`, `talk`, `migrate`, `relocate`, `config`, `relationships`, `personality`, `flags`, `help`, `wire`. To add: identity/keys, recovery phrase, Noise transport, encrypted settings, backup hand-off, multi-device (later). Function-level detail (inputs, outputs, errors, tests) comes next.
+`layout`, `install`, `schema`, `events`, `snapshot`, `records`, `sync`, `sync_records`, `sync_socket`, `audit`, `commands`, `talk`, `migrate`, `relocate`, `config`, `relationships`, `personality`, `flags`, `help`, `wire`. To add: identity/keys, recovery phrase, rustls transport, encrypted settings, backup hand-off, multi-device (later). Function-level detail (inputs, outputs, errors, tests) comes next.

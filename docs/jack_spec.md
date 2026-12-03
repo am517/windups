@@ -52,8 +52,8 @@ Jack is the metadata windup.
 ## 3. When Jack can't decide
 | Caller | Sammy available | Behavior |
 |---|---|---|
-| another windup (over Noise) | no | Return the unresolved result (status 1 with reason fields); nothing else. |
-| another windup (over Noise) | yes | Talk it through with the caller like a normal agent (via Sammy). |
+| another windup (over rustls) | no | Return the unresolved result (status 1 with reason fields); nothing else. |
+| another windup (over rustls) | yes | Talk it through with the caller like a normal agent (via Sammy). |
 | person | no | Ask: "Would you like to see candidates (y/n)?" On yes, list the candidates once, grouped by source and numbered across the list; the person picks at most one per source (numbers separated by spaces, Enter for none). Not on a terminal, the list is printed once with a hint to use `--pick`. |
 | person | yes | Talk like a normal agent (via Sammy). |
 
@@ -116,7 +116,7 @@ Global flags and commands are in [windups_base_spec.md](windups_base_spec.md); t
 ## 8. Interactions
 - Startup lookup through assistant (Flora) → matchmaker (Oliver) → database (Daniel) + llm (Sammy), falling back to isolation.
 - Daniel: objective-only (facts) sync, per-record acks.
-- All windup-to-windup traffic (Daniel sync included) uses Noise, same machine too.
+- All windup-to-windup traffic (Daniel sync included) uses rustls (X25519+ML-KEM), same machine too.
 - Sammy: needs_judgment, the can't-decide conversations (§3) and fluid phrasing (§4).
 - Lauren: takes over tagging, art and sorting later.
 - Walter: audits `jack.db` read-only.

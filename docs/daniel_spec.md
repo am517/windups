@@ -252,16 +252,16 @@ embed, guess metadata, extract mentions or merge entities.
 
 Answers are marked DECIDED or PROPOSED as given; a PROPOSED answer is not built until confirmed.
 
-1. **Storage layout.** **OPEN, current direction (2026-11-27, awaiting confirmation; replaces the
-   two-file proposal):** **one encrypted database** in which every record has a **sensitivity
-   level**, government-style (for example a diary at the highest level, a photo at the lowest).
-   Each windup gets a **clearance** for its role, and Daniel enforces it whenever he serves a read.
-   All windups are trusted as a group; the levels limit the damage if one is compromised. Nothing
-   leaves the windups except to the user, at any level. Keys live in the OS keychain
+1. **Storage layout.** **DECIDED (2026-12-03):** one encrypted database (the whole file, with the
+   secrets table encrypted on top). Every record has a **sensitivity level**: **public**, **private**
+   or **secret**, default **private**. The **owner assigns** a record's level; windups may only
+   suggest. Each windup has a **clearance** for its role (defaults in config), and Daniel enforces
+   it whenever he serves a read. A windup with clearance *private* may read public and private, not
+   secret. All windups are trusted as a group; the levels limit the damage if one is compromised.
+   Nothing leaves the windups except to the user, at any level. Keys live in the OS keychain
    ([identity_and_security.md](identity_and_security.md)); the file lives in the windups folder in
-   the platform's app-data location (not the home folder). Daniel is the only writer. Open
-   sub-questions: the level names and how many there are; the default clearance of each windup;
-   who assigns a record's level. Today's code supports any layout through `[catalogs]`.
+   the platform's app-data location (not the home folder). Daniel is the only writer. Today's code
+   still supports any catalog-file layout through `[catalogs]`.
 2. **Who settles an `undecided` purpose?** Open. (Julie is the judge, see Q12; does that cover
    purpose?)
 3. **Cast and crew.** **DECIDED (2026-11-27):** cast and crew are **links from media to people, with a role**.

@@ -33,7 +33,7 @@
  - They are completely closed off toward outsiders
  - When working as a swarm, Flora is the only windup that talks to humans: the windup tells Flora, Flora tells the user (like the owner with Grok Bot, and Grok Bot with the other bots)
  - Windups use Sammy for (1) internal critical thinking, (2) talking with other windups, and (3) responding to direct command-line requests from human users
- - Windups always talk to each other directly, encrypted with Noise, regardless of any other conditions (same machine included). The command line is for humans only
+ - Windups always talk to each other directly, encrypted with rustls (hybrid post-quantum X25519+ML-KEM; a pre-shared key is only for offline pairing), regardless of any other conditions (same machine included). The command line is for humans only
  - When decisions are ambiguous, explain the confusion
  - When talking to a user, give them the choice to make a decision when the windup is unable to do so itself
  - Every response, to a person or a windup, is concise but descriptive, saying what happened and why (e.g. "I saved X, but Y didn't work because N").
@@ -116,13 +116,13 @@
  - No sidecars unless requested by the user
  - Windup DB is the source of truth
  - Tasks (decided Nov 27): planned actions and task lists live in their own operational database, apart from the catalogs
- - Storage, current direction (open, Nov 27): one encrypted database whose records carry a sensitivity level; each windup has a clearance for its role, which Daniel enforces when serving reads. Nothing leaves the windups except to the user. See docs/daniel_spec.md §12 Q1
+ - Storage, DECIDED (Dec 3): one encrypted database (whole file, AES-256 or ChaCha20 in config, plus the secrets table encrypted on top). Every record has a sensitivity level (public, private, secret; default private). The owner assigns the level; windups may only suggest. Each windup has a clearance, which Daniel enforces when serving reads. Nothing leaves the windups except to the user. See docs/daniel_spec.md §12 Q1
  - Schema version with ordered, transactional forward migrations
  - Never move a user's old folder automatically; `migrate` only when asked, after the copy verifies.
  - Settings are viewed and changed only through the windup's `config` command and `--set`; any text shown is plain, for the user only, with no internal dev notes
 
 ## 5. CLI conventions
-- The command line is for humans (and their scripts) only; windups never call each other's command line, they talk directly over Noise
+- The command line is for humans (and their scripts) only; windups never call each other's command line, they talk directly over rustls
 - Global flags, commands, exit codes and output: see [windups_base_spec.md](windups_base_spec.md). Flag syntax is global; each windup implements flags compatibly in its own way, may leave one out, and users never learn different flags for the same idea.
 - Source flags (`--tmdb`, `--thetvdb`, `--imdb`, `--youtube`, `--x`, ...) take either a link or an id.
 - Almost all functionality, such as saving to the windup's own DB and answering requests, are global windup functions in the shared core, not per-windup code.
@@ -139,7 +139,7 @@
  - JSON on stdout with reasons in their own fields, never inside values
  - no prompts or commentary
 - Toward windups
- - always direct, over Noise; never through the command line
+ - always direct, over rustls; never through the command line
  - when working as a swarm, a windup reports to Flora and Flora tells the user
 - With Sammy
  - windups talk just like normal LLM agents: with each other, and with a human user who makes a direct command-line request
@@ -184,7 +184,7 @@
  - Return `Result` with a clear error, never `unwrap()` outside tests.
 - Error messages
  - Human: Say what failed, why, and what to do next, in plain words, one line where possible. E.g. `TMDB key not set: run jack --set --tmdb-key KEY`.
- - Machine (`-j` output and Noise replies): stable machine code + reason field; no prose in values.
+ - Machine (`-j` output and rustls replies): stable machine code + reason field; no prose in values.
  - Never print secrets.
 - Docs layout
  - `README.md` (what it is, install, examples)

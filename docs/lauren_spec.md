@@ -28,7 +28,7 @@ Global flags and plain-word commands only (base spec §1-2). Her own commands: *
 Start from Jack's old `tagger.rs` / `art.rs` (in git history), one job per file: `plan` (which tags from which DB fields), `exiftool` (the front end), `art`.
 
 ## 6. Open questions
-1. **Which database does she read**: Daniel's media.db, Jack's jack.db, or records sent to her over Noise? ("from the database" doesn't say which.)
+1. **Which database does she read**: Daniel's media.db, Jack's jack.db, or records sent to her over rustls? ("from the database" doesn't say which.)
 2. **Jack's fallback**: her profile says "Jack keeps a fallback" (success check 2), but PR #25 removes all tagging from Jack. Drop that check?
 3. **Which tags**: Jack's old set (title, year, ids, content rating, cover) or a new list?
 4. **Other tools**: exiftool is her front end. Does she still use mkvpropedit for MKV (exiftool can't write Matroska), and AtomicParsley at all?
