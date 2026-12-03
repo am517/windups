@@ -1,0 +1,14 @@
+# Shared with the default rules. This only ignores documented cipher and crate
+# names that the generic-api-key rule otherwise treats as secrets.
+title = "windups"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Cipher and crate names in docs and manifests, not secrets"
+regexes = [
+  '''(?i)xchacha20-poly1305''',
+  '''(?i)chacha20poly1305''',
+  '''(?i)chacha20''',
+]

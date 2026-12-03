@@ -87,3 +87,14 @@ Ed25519 for identity and X25519 for key exchange are the same choices WireGuard,
 
 ## Crates (minimal, well-made, hard to reimplement)
 `ed25519-dalek`, `x25519-dalek`, `chacha20poly1305`, `argon2` and `hkdf` (RustCrypto), `keyring`, `snow` (Noise, for all windup traffic), `zeroize` (wipes keys from memory), `bip39` (standard recovery-phrase word list). We never write our own cryptography.
+
+
+## Review (Dec 3): what the code does now, and an open choice
+
+This is a review of the current tree, recorded also on the "Review encryption" board card. Nothing listed here is implemented in code yet: no crypto crate is in any `Cargo.toml`, and there are no encrypt or decrypt calls. The design lives in this document and in the Backlog cards "Identity keys, recovery phrase, encrypted secrets" and "Noise transport for all windup-to-windup traffic".
+
+- **Traffic, as designed today:** Noise (`snow`), the same pattern WireGuard uses, over a Unix socket on one machine and TCP across machines. The design prefers Noise over TLS because there is no certificate authority and the keys already match how windups introduce each other.
+- **Secrets in the database, as designed today:** a random 256-bit data key, XChaCha20-Poly1305 on the `secrets` table only (not the whole file). The data key is stored wrapped; the master key lives in the OS keychain, or in a 0600 key file when there is no keychain. Planned crates: `ed25519-dalek`, `x25519-dalek`, `chacha20poly1305`, `argon2`, `hkdf`, `keyring`, `snow`, `zeroize`, `bip39`. We never write our own cryptography.
+- **Direction to confirm:** traffic via rustls with a hybrid post-quantum key exchange (X25519+ML-KEM) or a pre-shared key; databases via AES-256 or ChaCha20. Crypto choices belong in config, and the dependencies should be easy to bump.
+
+**OPEN:** keep Noise (`snow`) as designed, switch traffic to rustls with X25519+ML-KEM, or allow a pre-shared key (and when). Whether the whole database file is encrypted (AES-256 or ChaCha20) or only the `secrets` table (XChaCha20-Poly1305, as designed).

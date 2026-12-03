@@ -164,7 +164,7 @@
  - Applies to all workspace (box) and Mac data that isn't in GitHub, including our programming files that aren't in GitHub.
  - Windups themselves don't use `.old`
  - New version → rename the old folder to `<name>.old` (replacing any older .old), plain name for the new one, no version numbers in file names. Purpose: no build-up of relic files, while keeping exactly one backup.
-- GitHub wording: PR titles and bodies, issues, comments, project cards, repo docs and commit messages never use the owner's name ("The four Jack failures", not "<name>'s four Jack failures") and never name specific media files (`jack --thetvdb 27498 <video.mp4>`, not the real file name). Already-pushed `main` history is not rewritten.
+- GitHub wording: PR titles and bodies, issues, comments, project cards, repo docs and commit messages never use the owner's name ("The four Jack failures", not "<name>'s four Jack failures") and never name specific media files (`jack --thetvdb 27498 <video.mp4>`, not the real file name). Already-pushed `main` history is not rewritten. The shared conventions for cards, columns, labels, wording and git safety (Coding Bot and Bible Bot) live in the shared GitHub conventions doc kept beside the handoffs; any universal rule is updated there.
 - Name mix-ups (e.g. "Walter" for Daniel) are slips, not design changes - always refer to GitHub for correct names
 
 ## 9. Common rules

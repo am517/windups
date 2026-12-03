@@ -10,7 +10,7 @@ Suzan is the write-to-file windup. Drafted Nov 26, 2026 from existing sources on
 ## 2. Rules (from the sources)
 - Writes only what the task says to write (PROFILE success check 2).
 - Any task that changes an entry adds a Suzan task; at most one open Suzan task per entry (WINDUPS.md, "Daniel tasks table", Nov 1).
-- That tasks table is **planned, do not build yet** (WINDUPS.md, Nov 1; TODO.md).
+- That tasks table is **DECIDED (2026-11-27):** it lives in the separate operational tasks database (see question 1 below).
 - **Read-only trees (Nov 27):** she never renames, moves or writes in a tree marked read-only, such as the personal-records source folder (`docs/daniel_spec.md` §9).
 - Records first, kept after the action; acts only on sure decisions (coding_guidelines §1, §4).
 
