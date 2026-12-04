@@ -80,6 +80,7 @@ pub fn report(items: &[Item], ex: &dyn Explainer) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windups::unresolved::Reason;
     #[test]
     fn templates_and_report() {
         let cfg = crate::config::load(Some(std::path::Path::new("config/jack.toml")))
@@ -87,7 +88,7 @@ mod tests {
             .explain;
         let i = Item {
             file: "a.mkv".into(),
-            reason: "ambiguous".into(),
+            reason: Reason::Ambiguous.as_str().into(),
             detail: "\"The Office\" could be The Office (2005) / The Office (2001)".into(),
             tagged: false,
         };

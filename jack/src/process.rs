@@ -6,6 +6,7 @@ use crate::{online, tools};
 use crate::{print::*, scan::*};
 use std::fmt::Write as _;
 use std::path::Path;
+use windups::unresolved::Reason;
 
 pub(crate) fn process(
     path: &Path,
@@ -143,7 +144,7 @@ pub(crate) fn process(
                         return incomplete(
                             path,
                             Step::Lookup,
-                            "source_error",
+                            Reason::SourceError,
                             e,
                             &own,
                             s,
@@ -167,7 +168,7 @@ pub(crate) fn process(
                         return incomplete(
                             path,
                             Step::Parse,
-                            "needs_llm_windup",
+                            Reason::NeedsLlmWindup,
                             e,
                             &own,
                             s,
@@ -187,11 +188,11 @@ pub(crate) fn process(
                     Ok(x) => x,
                     Err(e) => {
                         let r = if e.starts_with(crate::providers::ID_NOT_FOUND) {
-                            "id_not_found"
+                            Reason::IdNotFound
                         } else if e.contains("no match") || e.starts_with("skipped") {
-                            "no_match"
+                            Reason::NoMatch
                         } else {
-                            "source_error"
+                            Reason::SourceError
                         };
                         return incomplete(path, Step::Lookup, r, e, &own, s, cfg, hk, out);
                     }
@@ -219,7 +220,7 @@ pub(crate) fn process(
                 );
                 if let crate::decide::Decision::Unresolved { reason, detail, .. } = decision {
                     m.insert("resolution".into(), "unresolved".into());
-                    m.insert("unresolved_reason".into(), reason.to_string());
+                    m.insert("unresolved_reason".into(), reason.as_str().into());
                     m.insert("unresolved_detail".into(), detail);
                 }
                 let u = m.contains_key("resolution");
@@ -355,23 +356,23 @@ pub(crate) fn process(
                     .iter()
                     .all(|(f, _, _)| crate::facts::EXACT.contains(&f.as_str()));
                 let (step, reason) = if exact {
-                    (Step::Conflict, "needs_llm_windup")
+                    (Step::Conflict, Reason::NeedsLlmWindup)
                 } else {
-                    (Step::Refine, "needs_flags")
+                    (Step::Refine, Reason::NeedsFlags)
                 };
                 let mut all = found.clone();
                 all.push(("embedded".into(), own.clone()));
                 if !hk.settle(
                     step,
                     &file,
-                    reason,
+                    reason.as_str(),
                     &d.join("; "),
                     &mut meta,
                     &all,
                     true,
                     out,
                 ) {
-                    meta.insert("research_reason".into(), reason.into());
+                    meta.insert("research_reason".into(), reason.as_str().into());
                     meta.insert("research_detail".into(), d.join("; "));
                 }
             }
@@ -627,7 +628,7 @@ fn show_flags(s: &Settings) -> Meta {
 fn incomplete(
     path: &Path,
     step: crate::escalate::Step,
-    reason: &str,
+    reason: Reason,
     e: String,
     own: &Meta,
     s: &Settings,
@@ -643,7 +644,7 @@ fn incomplete(
         .unwrap_or_default();
     m.insert("title".into(), own.get("title").cloned().unwrap_or(stem));
     m.insert("resolution".into(), "unresolved".into());
-    m.insert("unresolved_reason".into(), reason.into());
+    m.insert("unresolved_reason".into(), reason.as_str().into());
     m.insert("unresolved_detail".into(), e.clone());
     let found: Vec<(String, Meta)> = if own.is_empty() {
         vec![]
@@ -654,7 +655,7 @@ fn incomplete(
     hk.settle(
         step,
         &path.to_string_lossy(),
-        reason,
+        reason.as_str(),
         &e,
         &mut m,
         &found,
@@ -843,7 +844,10 @@ pub(crate) fn pick(
                     out,
                     "    pick: couldn't fetch the details of the {base} pick: {e}; nothing accepted"
                 );
-                meta.insert("unresolved_reason".into(), "pick_fetch_failed".into());
+                meta.insert(
+                    "unresolved_reason".into(),
+                    Reason::PickFetchFailed.as_str().into(),
+                );
                 meta.insert("unresolved_detail".into(), format!("{base}: {e}"));
                 return PickResult {
                     settled: false,
@@ -907,7 +911,7 @@ pub(crate) fn pick(
         }
         crate::decide::Decision::Unresolved { reason, detail, .. } => {
             let _ = writeln!(out, "    pick: {detail}");
-            meta.insert("unresolved_reason".into(), reason.into());
+            meta.insert("unresolved_reason".into(), reason.as_str().into());
             meta.insert("unresolved_detail".into(), detail);
             PickResult {
                 settled: false,

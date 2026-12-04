@@ -64,6 +64,7 @@ impl Hooks<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windups::unresolved::Reason;
     struct Sure;
     impl Escalation for Sure {
         fn source(&self) -> &'static str {
@@ -97,7 +98,7 @@ mod tests {
         assert!(!h.settle(
             Step::Match,
             "a.mkv",
-            "ambiguous",
+            Reason::Ambiguous.as_str(),
             "x or y",
             &mut m,
             &found,
@@ -120,7 +121,7 @@ mod tests {
         assert!(h.settle(
             Step::Match,
             "a.mkv",
-            "ambiguous",
+            Reason::Ambiguous.as_str(),
             "x or y",
             &mut m,
             &found,

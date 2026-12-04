@@ -8,16 +8,17 @@ use crate::config::Settings;
 use crate::meta::Meta;
 use crate::providers::Query;
 use crate::resolver::{exact, norm};
+use windups::unresolved::Reason;
 
 #[derive(Debug)]
 pub enum Decision {
     Sure {
         score: f64,
     },
-    /// `reason` is a stable code (`no_match`, `ambiguous`, `needs_flags`, `needs_judgment`).
+    /// `reason` is a [`Reason`] from the shared list (`no_match`, `ambiguous`, …).
     /// `score` is the best normalized Levenshtein score Jack saw, or 1.0 for a trusted id.
     Unresolved {
-        reason: &'static str,
+        reason: Reason,
         detail: String,
         score: f64,
     },
@@ -36,14 +37,14 @@ impl Decision {
     #[cfg(test)]
     pub fn reason(&self) -> Option<&'static str> {
         match self {
-            Decision::Unresolved { reason, .. } => Some(reason),
+            Decision::Unresolved { reason, .. } => Some(reason.as_str()),
             Decision::Sure { .. } => None,
         }
     }
     fn sure(score: f64) -> Self {
         Decision::Sure { score }
     }
-    fn unresolved(reason: &'static str, detail: impl Into<String>, score: f64) -> Self {
+    fn unresolved(reason: Reason, detail: impl Into<String>, score: f64) -> Self {
         Decision::Unresolved {
             reason,
             detail: detail.into(),
@@ -206,7 +207,7 @@ fn confirming(rows: &[&(String, Meta)]) -> usize {
 pub fn picked(rows: &[(String, Meta)], r: &Rules) -> Decision {
     let rows: Vec<&(String, Meta)> = rows.iter().collect();
     if rows.is_empty() {
-        return Decision::unresolved("no_match", "nothing was picked", 0.0);
+        return Decision::unresolved(Reason::NoMatch, "nothing was picked", 0.0);
     }
     match anchored(&rows, r) {
         Decision::Unresolved { reason, detail, .. } => Decision::unresolved(
@@ -223,7 +224,7 @@ fn anchored(fetched: &[&(String, Meta)], r: &Rules) -> Decision {
     let split = dissent(fetched, r.year_tolerance);
     if !split.is_empty() {
         return Decision::unresolved(
-            "sources_disagree",
+            Reason::SourcesDisagree,
             format!(
                 "the given id is one work, but found sources name different works: {}",
                 split.join(" | ")
@@ -233,7 +234,7 @@ fn anchored(fetched: &[&(String, Meta)], r: &Rules) -> Decision {
     }
     if !fetched.is_empty() && confirming(fetched) < r.min_confirming {
         return Decision::unresolved(
-            "too_few_sources",
+            Reason::TooFewSources,
             format!(
                 "{} found source(s) confirm the given id; [matching] min_confirming is {}",
                 confirming(fetched),
@@ -398,7 +399,7 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
             .collect();
         if !off.is_empty() {
             return Decision::unresolved(
-                "year_mismatch",
+                Reason::YearMismatch,
                 format!(
                     "you gave --year {want} (tolerance {}); found {}",
                     r.user_year_tolerance,
@@ -418,7 +419,7 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
     srcs.sort();
     if srcs.windows(2).any(|w| w[0] == w[1]) {
         return Decision::unresolved(
-            "ambiguous",
+            Reason::Ambiguous,
             format!(
                 "more than one work matches \"{}\" at or above {threshold:.2} (best {best:.2})",
                 q.title
@@ -444,7 +445,7 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
         })
     {
         return Decision::unresolved(
-            "needs_flags",
+            Reason::NeedsFlags,
             format!(
                 "a source's details are for {}, not \"{}\"",
                 label(m),
@@ -468,7 +469,7 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
             return anchored(&fetched, r);
         }
         return Decision::unresolved(
-            "no_match",
+            Reason::NoMatch,
             format!(
                 "no result for \"{}\" reached {threshold:.2} (best {best:.2})",
                 q.title
@@ -487,7 +488,7 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
     if clusters.len() > 1 {
         // different identities: not a single match
         return Decision::unresolved(
-            "needs_flags",
+            Reason::NeedsFlags,
             format!("sources do not agree on a single work for \"{}\"", q.title),
             best,
         );
@@ -505,7 +506,7 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
         && !shared_id(hits)
     {
         return Decision::unresolved(
-            "needs_flags",
+            Reason::NeedsFlags,
             format!("sources do not agree on a single work for \"{}\"", q.title),
             best,
         );
@@ -517,7 +518,7 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
         .fold(0.0_f64, f64::max);
 
     if let Some(d) = variations(hits, year_tolerance) {
-        return Decision::unresolved("needs_judgment", d, accepted);
+        return Decision::unresolved(Reason::NeedsJudgment, d, accepted);
     }
 
     // a found source whose details are some other work dissents
@@ -531,14 +532,14 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
     let split = dissent(&rows, year_tolerance);
     if !split.is_empty() {
         return Decision::unresolved(
-            "sources_disagree",
+            Reason::SourcesDisagree,
             format!("found sources name different works: {}", split.join(" | ")),
             best,
         );
     }
     if confirming(hits) < r.min_confirming {
         return Decision::unresolved(
-            "too_few_sources",
+            Reason::TooFewSources,
             format!(
                 "{} found source(s) confirm it; [matching] min_confirming is {}",
                 confirming(hits),

@@ -1,4 +1,7 @@
 //! The unresolved list: what a windup could not decide, why, and when it was last checked.
+mod reason;
+pub use reason::{Reason, seed};
+
 use rusqlite::{Connection, params};
 
 /// Names the `unresolved_reasons` parent when a windup records an unknown code.
@@ -19,8 +22,8 @@ impl std::fmt::Debug for ReasonError {
 impl std::error::Error for ReasonError {}
 
 /// Opens (or refreshes) an unresolved entry for a media row. One open entry per (media, windup).
-/// The reason must already exist in `unresolved_reasons`. A missing parent is reported as
-/// `unresolved_reasons: unknown reason …` because SQLite's FK error does not name the table.
+/// The reason must be one of [`Reason::ALL`] (the catalog is seeded from that list). An unknown
+/// code is reported as `unresolved_reasons: unknown reason …`.
 pub fn mark(
     c: &Connection,
     media_id: i64,
@@ -28,12 +31,7 @@ pub fn mark(
     reason: &str,
     detail: &str,
 ) -> rusqlite::Result<()> {
-    let known: bool = c.query_row(
-        "SELECT count(*) > 0 FROM unresolved_reasons WHERE reason = ?1",
-        [reason],
-        |r| r.get(0),
-    )?;
-    if !known {
+    if Reason::parse(reason).is_none() {
         return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
             ReasonError(format!("unresolved_reasons: unknown reason {reason}")),
         )));
@@ -124,5 +122,27 @@ mod tests {
         let e = mark(&c, 1, "jack", "made_up", "").unwrap_err().to_string();
         assert!(e.contains("unresolved_reasons"), "{e}");
         assert!(e.contains("made_up"), "{e}");
+    }
+
+    /// Daniel's allowed set is seeded from the same list Jack uses. A new Jack reason that is
+    /// not on [`Reason::ALL`], or a leftover catalog-only code, fails this test.
+    #[test]
+    fn jack_reasons_and_the_catalog_share_one_list() {
+        let d = tempfile::tempdir().unwrap();
+        let c = crate::db::open(&d.path().join("m.db")).unwrap();
+        let mut got: Vec<String> = c
+            .prepare("SELECT reason FROM unresolved_reasons ORDER BY reason")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut want: Vec<String> = Reason::ALL.iter().map(|r| r.as_str().to_string()).collect();
+        got.sort();
+        want.sort();
+        assert_eq!(
+            got, want,
+            "unresolved_reasons must equal Reason::ALL; seed the catalog from the enum, do not hand-maintain a second list"
+        );
     }
 }

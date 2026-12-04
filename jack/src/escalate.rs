@@ -97,13 +97,14 @@ pub fn apply(meta: &mut Meta, step: Step, source: &str, values: &Meta, note: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windups::unresolved::Reason;
     #[test]
     fn stub_defers_and_decisions_carry_provenance() {
         let m = Meta::new();
         let c = Context {
             step: Step::Match,
             file: "a",
-            reason: "ambiguous",
+            reason: Reason::Ambiguous.as_str(),
             detail: "",
             meta: &m,
             found: &[],

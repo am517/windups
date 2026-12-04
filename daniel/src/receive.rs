@@ -301,4 +301,44 @@ mod tests {
         let r = receive_batch(&dan, &[("jack-j", &json)]).unwrap();
         assert!(r[0].is_ok(), "needs_judgment should be stored: {:?}", r[0]);
     }
+
+    #[test]
+    fn a_year_mismatch_record_is_accepted() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = StoreCfg {
+            enabled: true,
+            database: d.path().join("m.db").to_string_lossy().into(),
+            busy_timeout_secs: 1,
+            ..Default::default()
+        };
+        let mut dan = Store::new(&cfg);
+        dan.config.walter.enabled = false;
+        let (_, json) = movie(
+            d.path(),
+            "Maybe.mkv",
+            &[
+                ("kind", "movie"),
+                ("title", "Maybe"),
+                ("year", "1999"),
+                ("lifecycle", "not_identified"),
+                ("resolution", "unresolved"),
+                ("unresolved_reason", "year_mismatch"),
+                (
+                    "unresolved_detail",
+                    "you gave --year 2017 (tolerance 0); found tmdb: Maybe (1999)",
+                ),
+            ],
+        );
+        let r = receive_batch(&dan, &[("jack-ym", &json)]).unwrap();
+        assert!(r[0].is_ok(), "year_mismatch should be stored: {:?}", r[0]);
+        let c = windups::db::open(&d.path().join("m.db")).unwrap();
+        let reason: String = c
+            .query_row(
+                "SELECT reason FROM unresolved WHERE status = 'open'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(reason, "year_mismatch");
+    }
 }

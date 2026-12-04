@@ -16,6 +16,7 @@ use crate::resolver::{Choice, Resolver};
 use serde::Deserialize;
 use std::fmt::Write as _;
 use std::path::Path;
+use windups::unresolved::Reason;
 
 pub const KIND: &str = "online_video";
 
@@ -184,7 +185,10 @@ pub fn fetch(
         };
         let mut meta = Meta::new();
         meta.insert("resolution".into(), "unresolved".into());
-        meta.insert("unresolved_reason".into(), "source_error".into());
+        meta.insert(
+            "unresolved_reason".into(),
+            Reason::SourceError.as_str().into(),
+        );
         meta.insert("unresolved_detail".into(), why.clone());
         meta.insert("site".into(), label.site.clone());
         meta.insert("title".into(), label.id.clone());
@@ -255,7 +259,10 @@ pub fn fetch(
                     found.push((crate::candidates::source(src), m.clone()));
                 }
                 meta.insert("resolution".into(), "unresolved".into());
-                meta.insert("unresolved_reason".into(), "ambiguous".into());
+                meta.insert(
+                    "unresolved_reason".into(),
+                    Reason::Ambiguous.as_str().into(),
+                );
                 meta.insert(
                     "unresolved_detail".into(),
                     format!("\"{name}\" could be {}", list.join(" / ")),

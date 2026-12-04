@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/012_sensitivity.sql"),
     include_str!("../schema/013_subtitle_judgement.sql"),
     include_str!("../schema/014_jack_unresolved_reasons.sql"),
+    include_str!("../schema/015_unresolved_reasons_from_enum.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with
@@ -63,7 +64,9 @@ pub fn version(conn: &Connection) -> Result<i64, String> {
 }
 
 pub fn migrate(conn: &mut Connection) -> Result<(), String> {
-    crate::base::schema::migrate(conn, "media.db", MIGRATIONS).map(|_| ())
+    crate::base::schema::migrate(conn, "media.db", MIGRATIONS).map(|_| ())?;
+    // Keep unresolved_reasons in lockstep with Reason::ALL; not a second hand-maintained list.
+    crate::unresolved::seed(conn).map_err(|e| format!("unresolved_reasons: {e}"))
 }
 
 #[cfg(test)]
@@ -86,7 +89,7 @@ mod tests {
         let n: i64 = c
             .query_row("SELECT count(*) FROM unresolved_reasons", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 8);
+        assert_eq!(n, crate::unresolved::Reason::ALL.len() as i64);
         for col in [
             "language",
             "language_confidence",

@@ -6,6 +6,7 @@ use crate::explain::Item;
 use crate::meta::Meta;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use windups::unresolved::Reason;
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(default)]
@@ -73,7 +74,7 @@ impl Reviewer for NoReview {
     }
 }
 
-/// Runs the pass; returns open items (reason "review_flag") carrying provenance in their detail.
+/// Runs the pass; returns open items (reason [`Reason::ReviewFlag`]) carrying provenance in their detail.
 pub fn pass(
     cfg: &ReviewCfg,
     rv: &dyn Reviewer,
@@ -121,7 +122,7 @@ pub fn pass(
                 let _ = writeln!(out, "review flag: {}: {detail}", fl.file);
                 open.push(Item {
                     file: fl.file,
-                    reason: "review_flag".into(),
+                    reason: Reason::ReviewFlag.as_str().into(),
                     detail,
                     tagged: true,
                 });
