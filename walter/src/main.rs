@@ -14,7 +14,7 @@ const OWN: [(&str, &str); 5] = [
     ("audit", "read-only checks of every windup's database"),
     (
         "links",
-        "check cross-catalog links and add dangling ones to Julie's task list (links [--dry-run])",
+        "check cross-catalog links and missing subtitles (links [--dry-run]); dangling links go to Julie, missing subtitles to Daniel",
     ),
 ];
 

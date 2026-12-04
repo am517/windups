@@ -20,6 +20,7 @@ pub mod sensitivity;
 #[cfg(unix)]
 pub mod serve;
 pub mod store;
+pub mod subtitles;
 pub mod tasks;
 pub mod text;
 pub mod walter;
@@ -99,10 +100,17 @@ impl Daniel for Store<'_> {
             &fp,
             &self.larry.fingerprint,
         )?;
-        if out.starts_with("database:")
-            && let Some(n) = self.after_store(h, before.as_ref())
-        {
-            out += &format!("; {n}");
+        if out.starts_with("database:") {
+            if let Ok(db) = store::db_path(self.store) {
+                if let Ok(Some(msg)) =
+                    crate::subtitles::after_video_saved(&db, &h.file, &self.config, false)
+                {
+                    out += &format!("; {msg}");
+                }
+            }
+            if let Some(n) = self.after_store(h, before.as_ref()) {
+                out += &format!("; {n}");
+            }
         }
         Ok(out)
     }

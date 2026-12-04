@@ -197,8 +197,8 @@ All of this is **PROPOSED**; nothing is built.
   (hashing) and Tom (full-text vectors) are blocked; metadata-level low-confidence vectors (below)
   are fine.
 - **New-entry task set (PROPOSED):** when Daniel creates a new entry he queues a set of tasks for
-  it (for example Jack's metadata, Larry's hash, Olivia's subtitles check, Tom's vectors), in the
-  operational tasks database.
+  it (for example Jack's metadata, Larry's hash, Tom's vectors), in the
+  operational tasks database. Olivia is not in this set; see Missing subtitles, below.
 - All first contact goes to Daniel's database: an item Charles obtains is stored by Daniel first,
   which then triggers Jack and the others (PROPOSED).
 - Obtaining is Charles's job (`docs/charles_spec.md`, PROPOSED), on demand only: an item is fetched only with an outstanding **warrant** (a project, a standing user rule, a direct request, or another windup's project), recorded on the task.
@@ -210,6 +210,11 @@ All of this is **PROPOSED**; nothing is built.
 - When the item is obtained, Larry hashes it, Tom vectorizes the full text, and the record is
   upgraded in place. Nothing is downloaded until it is needed.
 - Walter may flag dead or changed source links by adding items to Julie's task list.
+- **Missing subtitles (DECIDED, 2026-12-03):** Daniel calls Olivia only when subtitles are
+  missing: (a) when a video is added through Daniel and has no subtitles, or (b) when Walter
+  notices missing subtitles. Interpretation, pending the owner's confirmation: Walter files a
+  missing-subtitles finding (report only) and Daniel then calls Olivia (`daniel take-subtitles`,
+  honoring `--dry-run`).
 - Metadata only, and each source's terms are respected. Amazon still needs the API check first
   (jack_spec).
 - Status of a work: `obtained`, `not_obtained` or `paywalled` (PROPOSED), so the edge of what can be

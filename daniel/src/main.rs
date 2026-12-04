@@ -19,6 +19,10 @@ fn main() {
                 "serve",
                 "take synced records over a Unix socket (serve [--socket PATH] [--db PATH])",
             ),
+            (
+                "take-subtitles",
+                "take Walter's missing-subtitles findings and call Olivia (take-subtitles [--db PATH] [--dry-run])",
+            ),
         ];
         let v = env!("CARGO_PKG_VERSION");
         if as_json {
@@ -27,7 +31,7 @@ fn main() {
                 windups::base::help::json(daniel::PROFILE, v, &commands)
             );
         } else {
-            let usage = "daniel ingest|accept [--db PATH] [--dry-run] FILE...|- | daniel find [--catalog NAME]... [--limit N] [-j] [--dry-run] WORDS... | daniel connected [--id N] [--depth N] [-j] [--dry-run] NAME | daniel serve [--socket PATH] [--db PATH] | daniel -h [-j]";
+            let usage = "daniel ingest|accept [--db PATH] [--dry-run] FILE...|- | daniel find [--catalog NAME]... [--limit N] [-j] [--dry-run] WORDS... | daniel connected [--id N] [--depth N] [-j] [--dry-run] NAME | daniel serve [--socket PATH] [--db PATH] | daniel take-subtitles [--db PATH] [--dry-run] | daniel -h [-j]";
             print!(
                 "{}",
                 windups::base::help::human(daniel::PROFILE, v, usage, &commands)
@@ -61,6 +65,13 @@ fn main() {
             }
         },
         Some("find") => match daniel::find_cli::run(&sub(&args[1..])) {
+            Ok(s) => print!("{s}"),
+            Err(e) => {
+                eprintln!("daniel: {e}");
+                std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+            }
+        },
+        Some("take-subtitles") => match daniel::subtitles::run(&sub(&args[1..])) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("daniel: {e}");

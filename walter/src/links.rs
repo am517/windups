@@ -283,7 +283,9 @@ pub fn cli(args: &[String]) -> Result<String, String> {
     let cfg = Config::load(Some(&windups::paths::windup_config("daniel"))).unwrap_or_default();
     let media = media.unwrap_or_else(|| dir.join("media.db"));
     let paths = Paths::from_daniel(&cfg, &dir, &media);
-    report(&paths, dry_run)
+    let links = report(&paths, dry_run)?;
+    let subs = crate::subtitles::report(&paths, dry_run)?;
+    Ok(links + &subs)
 }
 
 #[cfg(test)]

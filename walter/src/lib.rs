@@ -7,6 +7,7 @@ pub mod config;
 pub mod discover;
 pub mod links;
 pub mod patrol;
+pub mod subtitles;
 pub mod universal;
 
 use std::path::PathBuf;
