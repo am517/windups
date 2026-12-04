@@ -69,6 +69,35 @@ const IDS: [(&str, &str, &str); 14] = [
 
 const SHOW_IDS: [&str; 4] = ["imdb_id", "tmdb_series_id", "thetvdb_series_id", "tmdb_id"];
 
+/// Series-level ids that belong on a show, not on an episode or season.
+const SERIES_IDS: [&str; 3] = ["tmdb_series_id", "thetvdb_series_id", "tvmaze_id"];
+
+/// SQLite's "FOREIGN KEY constraint failed" does not name the table or constraint.
+/// The report is prefixed with the insert/update step that failed.
+struct StepError(String);
+
+impl std::fmt::Display for StepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::fmt::Debug for StepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for StepError {}
+
+fn named(step: &str, e: rusqlite::Error) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(StepError(format!("{step}: {e}"))))
+}
+
+fn at<T>(step: &'static str, r: rusqlite::Result<T>) -> rusqlite::Result<T> {
+    r.map_err(|e| named(step, e))
+}
+
 /// Channel as an entity (its name kept as a source name), matched show as its own parent media row.
 fn online_extras(tx: &Transaction, id: i64, meta: &Meta) -> rusqlite::Result<()> {
     if let Some(name) = meta.get("channel") {
@@ -143,6 +172,49 @@ fn show_row(tx: &Transaction, meta: &Meta, show: &str) -> rusqlite::Result<i64> 
     Ok(sid)
 }
 
+/// The parent title this entry belongs under (a show, or a season of a show), created if it
+/// is not in the catalog yet. Movies have none. Must run before the child row is inserted so
+/// `media.parent_id` does not fail the foreign key.
+fn parent_title(tx: &Transaction, meta: &Meta) -> rusqlite::Result<Option<i64>> {
+    let kind = meta.get("kind").map(String::as_str).unwrap_or("");
+    if !matches!(kind, "episode" | "season" | "online_video") {
+        return Ok(None);
+    }
+    let Some(show) = meta.get("show") else {
+        return Ok(None);
+    };
+    let sid = at("media (show)", show_row(tx, meta, show))?;
+    if kind == "episode"
+        && let Some(season) = meta.get("season").and_then(|s| s.parse::<i64>().ok())
+    {
+        return Ok(Some(at(
+            "media (season)",
+            season_row(tx, sid, season, show),
+        )?));
+    }
+    Ok(Some(sid))
+}
+
+/// The season as its own media row under the show, found again by show + season number.
+fn season_row(tx: &Transaction, show_id: i64, season: i64, show: &str) -> rusqlite::Result<i64> {
+    let found: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM media WHERE parent_id = ?1 AND kind = 'season' AND season = ?2 AND status = 'chosen'",
+            params![show_id, season],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    let title = format!("{show} season {season}");
+    tx.execute(
+        "INSERT INTO media(kind, title, status, source, parent_id, season, fetched_at) VALUES ('season', ?1, 'chosen', 'crossover', ?2, ?3, CURRENT_TIMESTAMP)",
+        params![title, show_id, season],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
 pub fn db_path(cfg: &StoreCfg) -> Result<PathBuf, String> {
     if cfg.database.is_empty() {
         Ok(windups::Settings::load()?.database_path())
@@ -167,13 +239,8 @@ pub fn save(
         Ok((p, mut c)) => {
             c.busy_timeout(std::time::Duration::from_secs(cfg.busy_timeout_secs))
                 .map_err(|e| e.to_string())?;
-            let id =
-                record_with(&mut c, path, meta, found, conflicts).map_err(|e| e.to_string())?;
-            if let Some(fp) = meta.get("file_fingerprint") {
-                // hints only: open proposals, never merge
-                larry::fingerprint::propose_similar(&c, id, fp, fper, fcfg)
-                    .map_err(|e| e.to_string())?;
-            }
+            let id = record_in(&mut c, path, meta, found, conflicts, Some((fper, fcfg)))
+                .map_err(|e| e.to_string())?;
             Ok(format!("database: media #{id} in {}", p.display()))
         }
         Err(e) => Err(format!("no database ({e})")),
@@ -198,26 +265,50 @@ pub fn record_with(
     found: &[(String, Meta)],
     conflicts: &[windups::handoff::Conflict],
 ) -> rusqlite::Result<i64> {
+    record_in(c, path, meta, found, conflicts, None)
+}
+
+/// One transaction: parent title rows first, then the child, then details, files and the work.
+/// Fingerprint proposals (when a fingerprinter is given) stay in the same transaction.
+/// Any failure rolls the transaction back.
+fn record_in(
+    c: &mut Connection,
+    path: &Path,
+    meta: &Meta,
+    found: &[(String, Meta)],
+    conflicts: &[windups::handoff::Conflict],
+    fingerprint: Option<(
+        &dyn larry::fingerprint::Fingerprinter,
+        &larry::fingerprint::FingerprintCfg,
+    )>,
+) -> rusqlite::Result<i64> {
     let tx = c.transaction()?;
     let online = meta.get("kind").is_some_and(|k| k == "online_video");
-    let existing = match find_existing(&tx, meta, online)? {
+    let parent = parent_title(&tx, meta)?;
+    let existing = match at("external_ids", find_existing(&tx, meta, online))? {
         Some(i) => Some(i),
         // the same file again: its entry (even an undetermined one) is identified in place, same id
-        None => tx
-            .query_row(
+        None => at(
+            "files",
+            tx.query_row(
                 "SELECT media_id FROM files WHERE path = ?1 AND media_id IS NOT NULL",
                 [path.to_string_lossy()],
                 |r| r.get(0),
             )
-            .optional()?
-            .or(moved(&tx, path, meta)?),
+            .optional(),
+        )?
+        .or(at("files", moved(&tx, path, meta))?),
     };
     // a merged entry points at the one that stands now
     let existing = existing
         .map(|i| windups::lifecycle::resolve_id(&tx, i))
-        .transpose()?;
-    let id = upsert_media(&tx, existing, meta, "merged", "chosen", None)?;
-    add_details(&tx, id, meta, "merged", true)?;
+        .transpose()
+        .map_err(|e| named("media", e))?;
+    let id = at(
+        "media",
+        upsert_media(&tx, existing, meta, "merged", "chosen", None, parent),
+    )?;
+    at("texts", add_details(&tx, id, meta, "merged", true))?;
     for g in meta
         .get("genre")
         .into_iter()
@@ -225,31 +316,46 @@ pub fn record_with(
         .map(str::trim)
         .filter(|g| !g.is_empty())
     {
-        tx.execute("INSERT OR IGNORE INTO genres(name) VALUES (?1)", [g])?;
-        tx.execute("INSERT OR IGNORE INTO media_genres(media_id, genre_id, source) SELECT ?1, id, 'merged' FROM genres WHERE name = ?2", params![id, g])?;
+        at(
+            "genres",
+            tx.execute("INSERT OR IGNORE INTO genres(name) VALUES (?1)", [g]),
+        )?;
+        at(
+            "media_genres",
+            tx.execute("INSERT OR IGNORE INTO media_genres(media_id, genre_id, source) SELECT ?1, id, 'merged' FROM genres WHERE name = ?2", params![id, g]),
+        )?;
     }
     for src in RATINGS {
         if let Some((value, scale)) = meta.get(&format!("rating_{src}")).and_then(|v| rating(v)) {
             let votes = meta
                 .get(&format!("rating_{src}_votes"))
                 .and_then(|v| v.parse::<i64>().ok());
-            tx.execute(
-                "INSERT OR REPLACE INTO ratings(media_id, source, value, scale, votes, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))",
-                params![id, src, value, scale, votes],
+            at(
+                "ratings",
+                tx.execute(
+                    "INSERT OR REPLACE INTO ratings(media_id, source, value, scale, votes, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))",
+                    params![id, src, value, scale, votes],
+                ),
             )?;
         }
     }
     for (k, kind) in GROUPS {
         if let Some(n) = meta.get(k) {
-            tx.execute(
-                "INSERT OR IGNORE INTO groups(name, kind, source) VALUES (?1, ?2, 'wikidata')",
-                params![n, kind],
+            at(
+                "groups",
+                tx.execute(
+                    "INSERT OR IGNORE INTO groups(name, kind, source) VALUES (?1, ?2, 'wikidata')",
+                    params![n, kind],
+                ),
             )?;
-            tx.execute("INSERT OR IGNORE INTO media_groups(media_id, group_id, source) SELECT ?1, id, 'wikidata' FROM groups WHERE name = ?2 AND kind = ?3", params![id, n, kind])?;
+            at(
+                "media_groups",
+                tx.execute("INSERT OR IGNORE INTO media_groups(media_id, group_id, source) SELECT ?1, id, 'wikidata' FROM groups WHERE name = ?2 AND kind = ?3", params![id, n, kind]),
+            )?;
         }
     }
     if online {
-        online_extras(&tx, id, meta)?;
+        at("media_entities", online_extras(&tx, id, meta))?;
     }
     // unresolved: kept with all candidates and a reason, so a later run (or Sammy) can decide
     let unresolved = meta.get("resolution").is_some_and(|r| r == "unresolved");
@@ -257,42 +363,61 @@ pub fn record_with(
         let reason = meta
             .get("unresolved_reason")
             .map_or("needs_llm_windup", |s| s.as_str());
-        windups::unresolved::mark(
-            &tx,
-            id,
-            "jack",
-            reason,
-            meta.get("unresolved_detail").map_or("", |s| s.as_str()),
-        )?;
-    } else {
-        windups::unresolved::resolve(&tx, id, "jack")?;
-        // tagged, but something is left to look into (e.g. the file and a source disagree)
-        if let Some(r) = meta.get("research_reason") {
+        at(
+            "unresolved",
             windups::unresolved::mark(
                 &tx,
                 id,
                 "jack",
-                r,
-                meta.get("research_detail").map_or("", |s| s.as_str()),
+                reason,
+                meta.get("unresolved_detail").map_or("", |s| s.as_str()),
+            ),
+        )?;
+    } else {
+        at("unresolved", windups::unresolved::resolve(&tx, id, "jack"))?;
+        // tagged, but something is left to look into (e.g. the file and a source disagree)
+        if let Some(r) = meta.get("research_reason") {
+            at(
+                "unresolved",
+                windups::unresolved::mark(
+                    &tx,
+                    id,
+                    "jack",
+                    r,
+                    meta.get("research_detail").map_or("", |s| s.as_str()),
+                ),
             )?;
         }
         // disagreements between sources about this same work: recorded, not settled
         for (field, vals) in conflicts {
-            windups::conflicts::record(&tx, id, field, vals)?;
+            at(
+                "conflicts",
+                windups::conflicts::record(&tx, id, field, vals),
+            )?;
         }
     }
+    let child = online
+        || meta
+            .get("kind")
+            .is_some_and(|k| k == "episode" || k == "season");
     for (k, src, scope) in IDS {
-        // an online video's show ids belong to the show, not to the video
-        if online && SHOW_IDS.contains(&k) {
+        // a child's show/series ids belong to the parent title, not to the episode or video
+        if (online && SHOW_IDS.contains(&k)) || (child && SERIES_IDS.contains(&k)) {
             continue;
         }
         if let Some(v) = meta.get(k) {
-            tx.execute("INSERT INTO external_ids(media_id, source, scope, value) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(source, scope, value) DO UPDATE SET media_id = excluded.media_id", params![id, src, scope, v])?;
+            at(
+                "external_ids",
+                tx.execute("INSERT INTO external_ids(media_id, source, scope, value) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(source, scope, value) DO UPDATE SET media_id = excluded.media_id", params![id, src, scope, v]),
+            )?;
         }
     }
     for (src, m) in found {
-        let cid = upsert_media(&tx, None, m, src, "candidate", Some(id))?;
-        add_details(&tx, cid, m, src, false)?;
+        let cid = at(
+            "media (candidate)",
+            upsert_media(&tx, None, m, src, "candidate", Some(id), None),
+        )?;
+        at("texts", add_details(&tx, cid, m, src, false))?;
     }
     // where the entry stands now; every move is kept in status_history
     if let Some(stage) = meta.get("lifecycle") {
@@ -301,12 +426,16 @@ pub fn record_with(
             .or(meta.get("research_reason"))
             .or(meta.get("evidence"))
             .map_or("", |s| s.as_str());
-        windups::lifecycle::set(&tx, id, stage, "jack", why)
-            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        windups::lifecycle::set(&tx, id, stage, "jack", why).map_err(|e| {
+            rusqlite::Error::ToSqlConversionFailure(Box::new(StepError(format!("lifecycle: {e}"))))
+        })?;
         // when Jack last looked; Walter decides from this, the stage and the reason when to call again
-        tx.execute(
-            "UPDATE media SET last_checked = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?1",
-            [id],
+        at(
+            "media",
+            tx.execute(
+                "UPDATE media SET last_checked = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?1",
+                [id],
+            ),
         )?;
     }
     // escalation decisions, with provenance (who, which step, when)
@@ -316,19 +445,25 @@ pub fn record_with(
     {
         for d in list {
             let g = |k: &str| d[k].as_str().unwrap_or("").to_string();
-            windups::decisions::record(
-                &tx,
-                id,
-                "jack",
-                &g("step"),
-                &g("source"),
-                &d["decision"].to_string(),
-                &g("note"),
+            at(
+                "decisions",
+                windups::decisions::record(
+                    &tx,
+                    id,
+                    "jack",
+                    &g("step"),
+                    &g("source"),
+                    &d["decision"].to_string(),
+                    &g("note"),
+                ),
             )?;
         }
     }
     let size = std::fs::metadata(path).ok().map(|m| m.len() as i64);
-    tx.execute("INSERT INTO files(path, media_id, hash, size, fingerprint) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(path) DO UPDATE SET media_id = excluded.media_id, hash = coalesce(excluded.hash, hash), size = coalesce(excluded.size, size), fingerprint = coalesce(excluded.fingerprint, fingerprint)", params![path.to_string_lossy(), id, meta.get("file_hash"), size, meta.get("file_fingerprint")])?;
+    at(
+        "files",
+        tx.execute("INSERT INTO files(path, media_id, hash, size, fingerprint) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(path) DO UPDATE SET media_id = excluded.media_id, hash = coalesce(excluded.hash, hash), size = coalesce(excluded.size, size), fingerprint = coalesce(excluded.fingerprint, fingerprint)", params![path.to_string_lossy(), id, meta.get("file_hash"), size, meta.get("file_fingerprint")]),
+    )?;
     // the work this is a version of (identified entries only)
     if !matches!(
         meta.get("lifecycle").map(String::as_str),
@@ -336,18 +471,28 @@ pub fn record_with(
     ) && let Some(r) = ruth::reference(meta)
     {
         let ids = ruth::ids(meta);
-        windups::works::link(
-            &tx,
-            id,
-            &windups::works::Work {
-                key: &ruth::key(&r.text),
-                reference: &r.text,
-                provisional: r.provisional,
-                ids: &ids,
-            },
+        at(
+            "works",
+            windups::works::link(
+                &tx,
+                id,
+                &windups::works::Work {
+                    key: &ruth::key(&r.text),
+                    reference: &r.text,
+                    provisional: r.provisional,
+                    ids: &ids,
+                },
+            ),
         )?;
     }
-    tx.commit()?;
+    if let (Some((fper, fcfg)), Some(fp)) = (fingerprint, meta.get("file_fingerprint")) {
+        // hints only: open proposals, never merge; same transaction as the rest
+        at(
+            "proposals",
+            larry::fingerprint::propose_similar(&tx, id, fp, fper, fcfg),
+        )?;
+    }
+    at("commit", tx.commit())?;
     Ok(id)
 }
 
@@ -372,10 +517,14 @@ fn moved(tx: &Transaction, path: &Path, meta: &Meta) -> rusqlite::Result<Option<
 }
 
 fn find_existing(tx: &Transaction, meta: &Meta, online: bool) -> rusqlite::Result<Option<i64>> {
-    // an online video's show ids find its show, not the video
+    // a child's show/series ids find its parent title, not the episode or video
+    let child = online
+        || meta
+            .get("kind")
+            .is_some_and(|k| k == "episode" || k == "season");
     for (k, src, scope) in IDS
         .iter()
-        .filter(|(k, _, _)| !(online && SHOW_IDS.contains(k)))
+        .filter(|(k, _, _)| !(online && SHOW_IDS.contains(k)) && !(child && SERIES_IDS.contains(k)))
     {
         if let Some(v) = meta.get(*k) {
             let r = tx.query_row("SELECT media_id FROM external_ids WHERE source = ?1 AND scope = ?2 AND value = ?3 AND media_id IS NOT NULL", params![src, scope, v], |r| r.get(0)).optional()?;
@@ -394,6 +543,7 @@ fn upsert_media(
     source: &str,
     status: &str,
     canonical: Option<i64>,
+    parent: Option<i64>,
 ) -> rusqlite::Result<i64> {
     let g = |k: &str| m.get(k).cloned();
     let n = |k: &str| {
@@ -413,10 +563,14 @@ fn upsert_media(
         status,
         canonical,
         source,
-        raw
+        raw,
+        parent
     ];
     if let Some(id) = existing {
-        tx.execute("DELETE FROM media WHERE canonical_id = ?1", [id])?;
+        at(
+            "media",
+            tx.execute("DELETE FROM media WHERE canonical_id = ?1", [id]),
+        )?;
         for t in [
             "texts",
             "art",
@@ -425,12 +579,21 @@ fn upsert_media(
             "ratings",
             "media_entities",
         ] {
-            tx.execute(&format!("DELETE FROM {t} WHERE media_id = ?1"), [id])?;
+            at(
+                t,
+                tx.execute(&format!("DELETE FROM {t} WHERE media_id = ?1"), [id]),
+            )?;
         }
-        tx.execute("UPDATE media SET kind=?1, title=?2, original_title=?3, year=?4, season=?5, episode=?6, rated=?7, status=?8, canonical_id=?9, source=?10, raw_json=?11, fetched_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id = ?12", rusqlite::params_from_iter(vals.iter().copied().chain([&id as &dyn rusqlite::ToSql])))?;
+        at(
+            "media",
+            tx.execute("UPDATE media SET kind=?1, title=?2, original_title=?3, year=?4, season=?5, episode=?6, rated=?7, status=?8, canonical_id=?9, source=?10, raw_json=?11, parent_id=?12, fetched_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id = ?13", rusqlite::params_from_iter(vals.iter().copied().chain([&id as &dyn rusqlite::ToSql]))),
+        )?;
         return Ok(id);
     }
-    tx.execute("INSERT INTO media(kind, title, original_title, year, season, episode, rated, status, canonical_id, source, raw_json, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, CURRENT_TIMESTAMP)", vals)?;
+    at(
+        "media",
+        tx.execute("INSERT INTO media(kind, title, original_title, year, season, episode, rated, status, canonical_id, source, raw_json, parent_id, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, CURRENT_TIMESTAMP)", vals),
+    )?;
     Ok(tx.last_insert_rowid())
 }
 
@@ -449,12 +612,12 @@ fn add_details(
         ("tagline", "tagline"),
     ] {
         if let Some(t) = m.get(key) {
-            tx.execute("INSERT INTO texts(media_id, field, source, text, chosen, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)", params![id, field, source, t, chosen])?;
+            at("texts", tx.execute("INSERT INTO texts(media_id, field, source, text, chosen, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)", params![id, field, source, t, chosen]))?;
         }
     }
     for (key, kind) in ART {
         if let Some(u) = m.get(key) {
-            tx.execute("INSERT INTO art(media_id, kind, source, url, chosen, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)", params![id, kind, source, u, chosen])?;
+            at("art", tx.execute("INSERT INTO art(media_id, kind, source, url, chosen, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)", params![id, kind, source, u, chosen]))?;
         }
     }
     Ok(())
@@ -821,5 +984,75 @@ mod tests {
             count(&c, "SELECT count(*) FROM media WHERE work_id IS NOT NULL"),
             2
         );
+    }
+
+    #[test]
+    fn an_episode_is_stored_when_its_show_is_not_in_the_catalog_yet() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = windups::db::open(&d.path().join("m.db")).unwrap();
+        let ep = mk(&[
+            ("kind", "episode"),
+            ("title", "Pilot"),
+            ("show", "The Office"),
+            ("year", "2005"),
+            ("season", "1"),
+            ("episode", "1"),
+            ("tmdb_series_id", "2316"),
+            ("tmdb_episode_id", "62085"),
+            ("lifecycle", "complete"),
+        ]);
+        let id = record(&mut c, Path::new("/m/pilot.mkv"), &ep, &[]).unwrap();
+        let show: String = c
+            .query_row(
+                "SELECT title FROM media WHERE kind = 'show' AND status = 'chosen'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(show, "The Office");
+        let (parent_kind, parent_title, season): (String, String, i64) = c
+            .query_row(
+                "SELECT p.kind, p.title, p.season FROM media e JOIN media p ON p.id = e.parent_id WHERE e.id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(parent_kind, "season");
+        assert_eq!(season, 1);
+        assert!(parent_title.contains("The Office"), "{parent_title}");
+        assert_eq!(
+            count(
+                &c,
+                "SELECT count(*) FROM external_ids WHERE source = 'tmdb' AND scope = 'tv' AND value = '2316'"
+            ),
+            1
+        );
+        // series id belongs to the show, not the episode
+        assert_eq!(
+            count(
+                &c,
+                &format!(
+                    "SELECT count(*) FROM external_ids WHERE media_id = {id} AND scope = 'tv'"
+                )
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn a_foreign_key_failure_names_the_insert_step() {
+        let d = tempfile::tempdir().unwrap();
+        let c = windups::db::open(&d.path().join("m.db")).unwrap();
+        let e = at(
+            "files",
+            c.execute(
+                "INSERT INTO files(path, media_id) VALUES ('/missing.mkv', 999)",
+                [],
+            ),
+        )
+        .unwrap_err();
+        let s = e.to_string();
+        assert!(s.contains("files"), "{s}");
+        assert!(s.to_ascii_lowercase().contains("foreign key"), "{s}");
     }
 }

@@ -758,7 +758,11 @@ pub(crate) fn pick(
                 let standing = standing(&list, found, &anchor, disagree);
                 let prompt = crate::offer::prompt_text(&standing, next);
                 let lines = list.page_lines(found, None, from, to, from == 0);
-                let t = crate::offer::choose_page(&lines, &prompt, read, out);
+                let default_pick = match standing {
+                    crate::offer::Standing::Best { n, .. } => Some(n),
+                    _ => None,
+                };
+                let t = crate::offer::choose_page(&lines, &prompt, read, out, default_pick);
                 if t.trim().eq_ignore_ascii_case("more") {
                     if remaining > 0 {
                         from = to;

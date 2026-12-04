@@ -21,7 +21,13 @@ pub fn receive_batch(
 pub fn refusal_message(json: &str, reason: &str) -> String {
     let label = serde_json::from_str::<serde_json::Value>(json)
         .ok()
-        .and_then(|v| v.get("file")?.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+        .and_then(|v| {
+            v.get("file")?
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| "a record".into());
     format!("refused {label}: {reason}")
 }
@@ -89,12 +95,19 @@ mod tests {
         String::from_utf8(b).unwrap()
     }
 
-    fn movie(dir: &std::path::Path, name: &str, entry: &[(&str, &str)]) -> (std::path::PathBuf, String) {
+    fn movie(
+        dir: &std::path::Path,
+        name: &str,
+        entry: &[(&str, &str)],
+    ) -> (std::path::PathBuf, String) {
         let f = dir.join(name);
         std::fs::write(&f, name).unwrap();
         let h = Handoff {
             file: f.clone(),
-            entry: entry.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            entry: entry
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             candidates: vec![],
             conflicts: vec![],
             from: "jack".into(),
@@ -129,41 +142,163 @@ mod tests {
         };
         let mut dan = Store::new(&cfg);
         dan.config.walter.enabled = false;
-        let (_, heat) = movie(d.path(), "Heat.1995.mkv", &[
-            ("kind", "movie"), ("title", "Heat"), ("year", "1995"),
-            ("lifecycle", "complete"), ("imdb_id", "tt0113277"),
-        ]);
-        let (_, mountain) = movie(d.path(), "Mountain.mp4", &[
-            ("kind", "movie"), ("title", "Mountain"), ("year", "2017"),
-            ("date", "2018-09-01"), ("lifecycle", "complete"),
-            ("imdb_id", "tt6203570"), ("tmdb_id", "462145"), ("thetvdb_id", "27498"),
-            ("user_pick", "true"), ("match_score", "1.0000"),
-        ]);
-        let (_, open) = movie(d.path(), "Unknown.mkv", &[
-            ("kind", "movie"), ("title", "Unknown"),
-            ("lifecycle", "not_identified"), ("resolution", "unresolved"),
-            ("unresolved_reason", "no_match"),
-        ]);
-        let (_, unverified) = movie(d.path(), "Hint.mkv", &[
-            ("kind", "movie"), ("title", "Hint"), ("year", "2001"),
-            ("lifecycle", "unverified"),
-        ]);
-        let r = receive_batch(&dan, &[
-            ("jack-1", &heat),
-            ("jack-2", &mountain),
-            ("jack-3", &open),
-            ("jack-4", &unverified),
-            ("jack-5", "{\"v\":1,not-json"),
-        ]).unwrap();
+        let (_, heat) = movie(
+            d.path(),
+            "Heat.1995.mkv",
+            &[
+                ("kind", "movie"),
+                ("title", "Heat"),
+                ("year", "1995"),
+                ("lifecycle", "complete"),
+                ("imdb_id", "tt0113277"),
+            ],
+        );
+        let (_, mountain) = movie(
+            d.path(),
+            "Mountain.mp4",
+            &[
+                ("kind", "movie"),
+                ("title", "Mountain"),
+                ("year", "2017"),
+                ("date", "2018-09-01"),
+                ("lifecycle", "complete"),
+                ("imdb_id", "tt6203570"),
+                ("tmdb_id", "462145"),
+                ("thetvdb_id", "27498"),
+                ("user_pick", "true"),
+                ("match_score", "1.0000"),
+            ],
+        );
+        let (_, open) = movie(
+            d.path(),
+            "Unknown.mkv",
+            &[
+                ("kind", "movie"),
+                ("title", "Unknown"),
+                ("lifecycle", "not_identified"),
+                ("resolution", "unresolved"),
+                ("unresolved_reason", "no_match"),
+            ],
+        );
+        let (_, unverified) = movie(
+            d.path(),
+            "Hint.mkv",
+            &[
+                ("kind", "movie"),
+                ("title", "Hint"),
+                ("year", "2001"),
+                ("lifecycle", "unverified"),
+            ],
+        );
+        let r = receive_batch(
+            &dan,
+            &[
+                ("jack-1", &heat),
+                ("jack-2", &mountain),
+                ("jack-3", &open),
+                ("jack-4", &unverified),
+                ("jack-5", "{\"v\":1,not-json"),
+            ],
+        )
+        .unwrap();
         assert!(r[0].is_ok(), "{:?}", r[0]);
-        assert!(r[1].is_ok(), "user pick + earliest year + leftover date: {:?}", r[1]);
+        assert!(
+            r[1].is_ok(),
+            "user pick + earliest year + leftover date: {:?}",
+            r[1]
+        );
         assert!(r[2].is_ok(), "{:?}", r[2]);
         assert!(r[3].is_ok(), "{:?}", r[3]);
-        assert!(r[4].as_ref().unwrap_err().starts_with("invalid handoff JSON"), "{:?}", r[4]);
-        assert!(refusal_message("{\"v\":1,not-json", r[4].as_ref().unwrap_err())
-            .starts_with("refused a record: invalid handoff JSON"));
+        assert!(
+            r[4].as_ref()
+                .unwrap_err()
+                .starts_with("invalid handoff JSON"),
+            "{:?}",
+            r[4]
+        );
+        assert!(
+            refusal_message("{\"v\":1,not-json", r[4].as_ref().unwrap_err())
+                .starts_with("refused a record: invalid handoff JSON")
+        );
         // a second send of the already-accepted Mountain (update path) must still succeed
         let again = receive_batch(&dan, &[("jack-2", &mountain)]).unwrap();
-        assert!(again[0].is_ok(), "re-sync of an accepted record: {:?}", again[0]);
+        assert!(
+            again[0].is_ok(),
+            "re-sync of an accepted record: {:?}",
+            again[0]
+        );
+    }
+
+    /// The parent show (and season) are not in the catalog yet; they must be upserted first
+    /// so the episode's `parent_id` does not fail the foreign key.
+    #[test]
+    fn an_episode_is_accepted_when_its_show_is_not_in_the_catalog_yet() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = StoreCfg {
+            enabled: true,
+            database: d.path().join("m.db").to_string_lossy().into(),
+            busy_timeout_secs: 1,
+            ..Default::default()
+        };
+        let mut dan = Store::new(&cfg);
+        dan.config.walter.enabled = false;
+        let (_, json) = movie(
+            d.path(),
+            "Pilot.mkv",
+            &[
+                ("kind", "episode"),
+                ("title", "Pilot"),
+                ("show", "The Office"),
+                ("year", "2005"),
+                ("season", "1"),
+                ("episode", "1"),
+                ("tmdb_series_id", "2316"),
+                ("tmdb_episode_id", "62085"),
+                ("lifecycle", "complete"),
+            ],
+        );
+        let r = receive_batch(&dan, &[("jack-ep", &json)]).unwrap();
+        assert!(r[0].is_ok(), "episode whose show was missing: {:?}", r[0]);
+        let c = windups::db::open(&d.path().join("m.db")).unwrap();
+        let shows: i64 = c
+            .query_row("SELECT count(*) FROM media WHERE kind = 'show'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(shows, 1);
+        let linked: i64 = c
+            .query_row(
+                "SELECT count(*) FROM media e JOIN media p ON p.id = e.parent_id WHERE e.kind = 'episode' AND p.kind = 'season'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(linked, 1);
+    }
+
+    #[test]
+    fn a_needs_judgment_record_is_accepted() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = StoreCfg {
+            enabled: true,
+            database: d.path().join("m.db").to_string_lossy().into(),
+            busy_timeout_secs: 1,
+            ..Default::default()
+        };
+        let mut dan = Store::new(&cfg);
+        dan.config.walter.enabled = false;
+        let (_, json) = movie(
+            d.path(),
+            "Maybe.mkv",
+            &[
+                ("kind", "movie"),
+                ("title", "Maybe"),
+                ("lifecycle", "not_identified"),
+                ("resolution", "unresolved"),
+                ("unresolved_reason", "needs_judgment"),
+            ],
+        );
+        let r = receive_batch(&dan, &[("jack-j", &json)]).unwrap();
+        assert!(r[0].is_ok(), "needs_judgment should be stored: {:?}", r[0]);
     }
 }

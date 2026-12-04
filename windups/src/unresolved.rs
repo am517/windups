@@ -1,7 +1,26 @@
 //! The unresolved list: what a windup could not decide, why, and when it was last checked.
 use rusqlite::{Connection, params};
 
+/// Names the `unresolved_reasons` parent when a windup records an unknown code.
+struct ReasonError(String);
+
+impl std::fmt::Display for ReasonError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::fmt::Debug for ReasonError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ReasonError {}
+
 /// Opens (or refreshes) an unresolved entry for a media row. One open entry per (media, windup).
+/// The reason must already exist in `unresolved_reasons`. A missing parent is reported as
+/// `unresolved_reasons: unknown reason …` because SQLite's FK error does not name the table.
 pub fn mark(
     c: &Connection,
     media_id: i64,
@@ -9,6 +28,16 @@ pub fn mark(
     reason: &str,
     detail: &str,
 ) -> rusqlite::Result<()> {
+    let known: bool = c.query_row(
+        "SELECT count(*) > 0 FROM unresolved_reasons WHERE reason = ?1",
+        [reason],
+        |r| r.get(0),
+    )?;
+    if !known {
+        return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+            ReasonError(format!("unresolved_reasons: unknown reason {reason}")),
+        )));
+    }
     let n = c.execute(
         "UPDATE unresolved SET reason = ?3, detail = ?4, last_checked = CURRENT_TIMESTAMP WHERE media_id = ?1 AND windup = ?2 AND status = 'open'",
         params![media_id, windup, reason, detail],
@@ -92,6 +121,8 @@ mod tests {
         assert_eq!(due(&c, 7, &[]).unwrap().len(), 1);
         assert_eq!(resolve(&c, 1, "jack").unwrap(), 1);
         assert_eq!(due(&c, 0, &[]).unwrap(), vec![]);
-        assert!(mark(&c, 1, "jack", "made_up", "").is_err());
+        let e = mark(&c, 1, "jack", "made_up", "").unwrap_err().to_string();
+        assert!(e.contains("unresolved_reasons"), "{e}");
+        assert!(e.contains("made_up"), "{e}");
     }
 }

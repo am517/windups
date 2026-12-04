@@ -38,11 +38,14 @@ pub fn prompt_text(standing: &Standing, more: Option<usize>) -> String {
 
 /// Shows one page of the list on the terminal (not repeated in the report) and reads the answer.
 /// The page is printed once per page; the report only records what was picked.
+/// `default_pick` is the number Enter keeps (`Standing::Best`); the report then writes
+/// `picked: N (default)` instead of a blank pick.
 pub fn choose_page(
     page_lines: &[String],
     prompt: &str,
     read: &mut dyn FnMut() -> String,
     out: &mut String,
+    default_pick: Option<usize>,
 ) -> String {
     for line in page_lines {
         eprintln!("{line}");
@@ -50,7 +53,11 @@ pub fn choose_page(
     eprintln!("{prompt}");
     let _ = std::io::stderr().flush();
     let picks = read();
-    let _ = writeln!(out, "    picked: {}", picks.trim());
+    let reported = match (picks.trim(), default_pick) {
+        ("", Some(n)) => format!("{n} (default)"),
+        (t, _) => t.to_string(),
+    };
+    let _ = writeln!(out, "    picked: {reported}");
     picks
 }
 
@@ -145,7 +152,13 @@ mod tests {
     fn the_report_records_the_picks_and_not_the_list_or_a_yes_no_question() {
         let mut shown = String::new();
         let lines = list().lines();
-        let picks = choose_page(&lines, "Pick a number:", &mut || "1 2".into(), &mut shown);
+        let picks = choose_page(
+            &lines,
+            "Pick a number:",
+            &mut || "1 2".into(),
+            &mut shown,
+            None,
+        );
         assert_eq!(picks, "1 2");
         assert!(!shown.contains("The Office"), "{shown}");
         assert!(
@@ -212,5 +225,23 @@ mod tests {
         ));
         assert_eq!(asked, 1, "review is offered only when no pick prompt ran");
         assert!(!out.contains("already confirmed"), "{out}");
+    }
+
+    #[test]
+    fn enter_on_the_best_match_is_recorded_as_the_default_pick() {
+        let mut shown = String::new();
+        let picks = choose_page(
+            &["1. Mountain (2017) - score 0.95".into()],
+            "Best match: #1 (3 sources agree). Pick a number, Enter to keep #1:",
+            &mut || "".into(),
+            &mut shown,
+            Some(1),
+        );
+        assert!(picks.trim().is_empty(), "{picks:?}");
+        assert!(shown.contains("picked: 1 (default)"), "{shown}");
+        assert!(
+            !shown.contains("picked: \n") && !shown.contains("picked: \r"),
+            "{shown}"
+        );
     }
 }

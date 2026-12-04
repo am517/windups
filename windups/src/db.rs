@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/011_vector_confidence.sql"),
     include_str!("../schema/012_sensitivity.sql"),
     include_str!("../schema/013_subtitle_judgement.sql"),
+    include_str!("../schema/014_jack_unresolved_reasons.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with
@@ -85,7 +86,7 @@ mod tests {
         let n: i64 = c
             .query_row("SELECT count(*) FROM unresolved_reasons", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 6);
+        assert_eq!(n, 8);
         for col in [
             "language",
             "language_confidence",

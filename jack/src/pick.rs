@@ -354,12 +354,14 @@ impl List {
         self.lines_for(&[], None)
     }
 
-    /// One combined list, a blank line between entries:
+    /// One combined list, a blank line between entries. Choices are numbered;
+    /// detail lines are not:
     /// ```text
     /// 1. Name (years) - score
-    ///     1. ids: imdb ..., tmdb ..., thetvdb ..., wikidata ...
-    ///     2. director: ...
-    ///     3. description: ...
+    ///    ids: imdb ..., tmdb ..., thetvdb ..., wikidata ...
+    ///    director: ...
+    ///    description: ...
+    ///    note: ... (only if any)
     /// ```
     pub fn lines_for(&self, found: &[(String, Meta)], chosen: Option<&Meta>) -> Vec<String> {
         self.page_lines(found, chosen, 0, self.rows.len(), true)
@@ -403,20 +405,17 @@ impl List {
                 ""
             };
             v.push(format!("{n}. {text}{mark}", n = r.n, text = r.text));
+            v.push(format!("   ids: {}", r.ids.as_deref().unwrap_or("unknown")));
             v.push(format!(
-                "    1. ids: {}",
-                r.ids.as_deref().unwrap_or("unknown")
-            ));
-            v.push(format!(
-                "    2. director: {}",
+                "   director: {}",
                 r.director.as_deref().unwrap_or("unknown")
             ));
             v.push(format!(
-                "    3. description: {}",
+                "   description: {}",
                 r.description.as_deref().unwrap_or("unknown")
             ));
             for note in &r.year_notes {
-                v.push(format!("    note: {note}"));
+                v.push(format!("   note: {note}"));
             }
         }
         if footer && !self.not_found.is_empty() {
@@ -699,18 +698,19 @@ mod tests {
         let text = list("Mountain", &f).lines().join("\n");
         assert!(text.contains("1. Mountain (2017) - score "), "{text}");
         assert!(
-            text.contains("    1. ids: imdb tt6203570, tmdb 462145, thetvdb 27498"),
+            text.contains("   ids: imdb tt6203570, tmdb 462145, thetvdb 27498"),
             "{text}"
         );
-        assert!(text.contains("    2. director: Jennifer Peedom"), "{text}");
+        assert!(text.contains("   director: Jennifer Peedom"), "{text}");
+        assert!(!text.contains("1. ids:"), "{text}");
         assert!(
-            text.contains("    3. description: A journey through mountains."),
+            text.contains("   description: A journey through mountains."),
             "{text}"
         );
         let emptyish = vec![("wikidata".into(), m(&[("imdb_id", "tt6203570")]))];
         let text = list("Mountain", &emptyish).lines().join("\n");
         assert!(text.contains("1. no title or year"), "{text}");
-        assert!(text.contains("    1. ids: imdb tt6203570"), "{text}");
+        assert!(text.contains("   ids: imdb tt6203570"), "{text}");
         assert!(!text.contains("? (?)"), "{text}");
     }
 
