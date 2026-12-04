@@ -370,6 +370,12 @@ busy_timeout_secs = 5
 # hardcoded. Flora writes assistant on install; Jack asks the assistant for the matchmaker,
 # then the matchmaker for database and llm, and saves what he learns. If nobody can be
 # reached he proceeds alone.
+# DECIDED (2026-12-03): an empty database, with the store enabled, falls back to Daniel's
+# default socket when that file exists (`daniel serve`). Jack says once that he is using
+# that socket because no target is configured. database = "none" (or a legacy
+# sync_target = "none") opts out. If no socket is there, the usual "no sync target
+# configured" message also hints to start `daniel serve` or set this field.
+# database = "daniel" with sync_transport = "library" is unchanged (in-process).
 [relationships]
 assistant = ""
 matchmaker = ""
@@ -390,7 +396,8 @@ busy_timeout_secs = 5
 # Records sent to the sync target at a time (smaller = less memory while syncing).
 sync_batch = 32
 
-# Legacy: who gets copies. Prefer [relationships] database. Empty or "none" = no target.
+# Legacy: who gets copies. Prefer [relationships] database. Empty means "not set"
+# (the Daniel socket fallback may apply). "none" is an explicit opt-out.
 # With [store] enabled = false, nothing is synced either. Records always stay in jack.db.
 sync_target = ""
 
@@ -405,6 +412,11 @@ max_frame_bytes = 16777216
 
 # Record ids: "content" = an identical re-run is the same record; "per_run" = every run makes new ones.
 id = "content"
+
+# How many `refused: <file> - <reason>` lines a sync report lists (0 = all). Further
+# refusals are summarized as "and N more". The last reason is also kept on the record
+# and shown by `jack status`. DECIDED (2026-12-03).
+refusal_notes = 5
 
 # The shared core (every windup has these; see windups/COMMANDS.md and windups/CULTURE.md).
 [core]

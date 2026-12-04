@@ -58,7 +58,16 @@ impl Jack {
 /// Sync to the configured target, then keep the event log within its limits. One report line.
 pub fn sync_with(a: &mut Archive, cfg: &Config) -> String {
     let line = match crate::sync::connect(&cfg.archive, &cfg.store, &cfg.relationships) {
-        Ok(mut t) => crate::sync::report(a, t.as_deref_mut(), cfg.archive.sync_batch),
+        Ok(mut c) => {
+            let mut line = crate::sync::report(a, c.target.as_deref_mut(), cfg.archive.sync_batch, cfg.archive.refusal_notes);
+            if let Some(n) = c.notice {
+                line = format!("{n}; {line}");
+            }
+            if let Some(h) = c.hint {
+                line = line.replacen("no sync target configured", &h, 1);
+            }
+            line
+        }
         Err(e) => format!("archive: sync skipped ({e})"),
     };
     let detail = line.clone();
@@ -96,15 +105,15 @@ impl Windup for Jack {
     fn status(&mut self) -> Result<String, String> {
         let (all, left) = self.archive.counts()?;
         let a = &self.cfg.archive;
-        let name = crate::sync::database_name(&self.cfg.relationships, a);
-        let target = if !self.cfg.store.enabled || name.is_empty() {
-            "none".to_string()
-        } else {
-            format!("{name} by {}", a.sync_transport)
-        };
-        Ok(format!(
+        let target = crate::sync::status_target(a, &self.cfg.store, &self.cfg.relationships);
+        let mut out = format!(
             "records: {all} kept, {left} not yet synced (sync target: {target})\n"
-        ))
+        );
+        for (file, reason) in self.archive.refusals()? {
+            let file = if file.is_empty() { "unknown file".into() } else { file };
+            out.push_str(&format!("  refused: {file} - {reason}\n"));
+        }
+        Ok(out)
     }
     fn sync(&mut self) -> Result<String, String> {
         Ok(sync_with(&mut self.archive, &self.cfg))
@@ -180,7 +189,26 @@ pub fn first_run(l: &Layout) -> Result<Vec<String>, String> {
         return Ok(vec![]);
     };
     let bin = Path::new(&home).join(".local/bin");
-    windups::base::install::first_run(l, &exe, &bin, STARTER_CONFIG)
+    let notes = windups::base::install::first_run(l, &exe, &bin, STARTER_CONFIG)?;
+    Ok(quiet_not_ours(l, notes))
+}
+
+/// "left <path> alone (not ours)" is shown once; a marker in Jack's data folder remembers it.
+/// Later runs stay quiet. Leaner than threading --verbose through every entry point.
+fn quiet_not_ours(l: &Layout, notes: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for n in notes {
+        if n.contains("not ours") {
+            let marker = l.dir.join("bin-not-ours");
+            if marker.exists() {
+                continue;
+            }
+            let _ = std::fs::write(&marker, format!("{n}
+"));
+        }
+        out.push(n);
+    }
+    out
 }
 
 /// Called once before any run; quiet unless it made something.
@@ -301,7 +329,7 @@ mod tests {
             .unwrap();
         let s = run(&mut j, &["status"]).text;
         assert!(
-            s.contains("schema v3") && s.contains("records: 1 kept, 1 not yet synced"),
+            s.contains("schema v4") && s.contains("records: 1 kept, 1 not yet synced"),
             "{s}"
         );
         assert!(run(&mut j, &["version"]).text.starts_with("jack 0."));
@@ -310,7 +338,7 @@ mod tests {
         assert!(
             run(&mut j, &["health"])
                 .text
-                .contains("integrity: ok; schema v3; backups: ok")
+                .contains("integrity: ok; schema v4; backups: ok")
         );
         let c = run(&mut j, &["config"]).text;
         assert!(c.contains("<hidden>") && !c.contains("sekrit"), "{c}");
@@ -363,5 +391,21 @@ mod tests {
         );
         let (c, _) = split_config(&["status".into(), "--config=/y.toml".into()]);
         assert_eq!(c, Some(PathBuf::from("/y.toml")));
+    }
+
+    #[test]
+    fn the_not_ours_notice_is_shown_once_then_remembered() {
+        let d = tempfile::tempdir().unwrap();
+        let l = Layout {
+            name: "jack".into(),
+            dir: d.path().to_path_buf(),
+            ..config::layout(None)
+        };
+        let line = format!("left {} alone (not ours)", d.path().join("jack").display());
+        let first = quiet_not_ours(&l, vec![line.clone(), "made a folder".into()]);
+        assert_eq!(first, vec![line.clone(), "made a folder".to_string()]);
+        assert!(d.path().join("bin-not-ours").exists());
+        let second = quiet_not_ours(&l, vec![line, "made a folder".into()]);
+        assert_eq!(second, vec!["made a folder".to_string()]);
     }
 }

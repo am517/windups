@@ -13,6 +13,7 @@ pub const MIGRATIONS: &[&str] = &[
     windups::base::records::SCHEMA_V1,
     windups::base::events::SCHEMA_V1,
     windups::base::snapshot::SCHEMA_V1,
+    windups::base::records::SCHEMA_V2,
 ];
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]
@@ -32,6 +33,8 @@ pub struct ArchiveCfg {
     pub socket_timeout_secs: u64,
     pub max_frame_bytes: usize,
     pub id: IdStrategy,
+    /// How many `refused: <file> - <reason>` lines a sync report lists (0 = all).
+    pub refusal_notes: usize,
 }
 
 impl Default for ArchiveCfg {
@@ -46,6 +49,7 @@ impl Default for ArchiveCfg {
             socket_timeout_secs: 30,
             max_frame_bytes: 16 << 20,
             id: IdStrategy::Content,
+            refusal_notes: 5,
         }
     }
 }

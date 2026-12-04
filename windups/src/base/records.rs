@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE INDEX IF NOT EXISTS records_unsynced ON records(seq) WHERE synced_at IS NULL;
 ";
 
+/// The last reason the sync target refused this record (cleared when it is later acknowledged).
+pub const SCHEMA_V2: &str = "
+ALTER TABLE records ADD COLUMN last_refusal TEXT;
+";
+
 /// How a record's id is made.
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -47,6 +52,7 @@ pub struct Options<'a> {
 pub struct StoredRecord {
     pub seq: i64,
     pub id: String,
+    pub file: String,
     pub handoff: String,
 }
 
@@ -145,7 +151,7 @@ impl Records {
         let mut st = self
             .c
             .prepare_cached(
-                "SELECT seq, id, handoff FROM records
+                "SELECT seq, id, file, handoff FROM records
                  WHERE synced_at IS NULL AND seq > ?1 ORDER BY seq LIMIT ?2",
             )
             .map_err(|e| e.to_string())?;
@@ -154,7 +160,8 @@ impl Records {
                 Ok(StoredRecord {
                     seq: r.get(0)?,
                     id: r.get(1)?,
-                    handoff: r.get(2)?,
+                    file: r.get(2)?,
+                    handoff: r.get(3)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -166,7 +173,7 @@ impl Records {
         let mut st = self
             .c
             .prepare_cached(
-                "SELECT seq, id, handoff FROM records WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+                "SELECT seq, id, file, handoff FROM records WHERE seq > ?1 ORDER BY seq LIMIT ?2",
             )
             .map_err(|e| e.to_string())?;
         let rows = st
@@ -174,7 +181,8 @@ impl Records {
                 Ok(StoredRecord {
                     seq: r.get(0)?,
                     id: r.get(1)?,
-                    handoff: r.get(2)?,
+                    file: r.get(2)?,
+                    handoff: r.get(3)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -185,11 +193,38 @@ impl Records {
     pub fn mark_synced(&self, seq: i64, at: i64) -> Result<(), String> {
         self.c
             .execute(
-                "UPDATE records SET synced_at = ?2 WHERE seq = ?1 AND synced_at IS NULL",
+                "UPDATE records SET synced_at = ?2, last_refusal = NULL WHERE seq = ?1 AND synced_at IS NULL",
                 params![seq, at],
             )
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    /// Keeps the target's last refusal reason on the record so a later status can show it.
+    pub fn mark_refusal(&self, seq: i64, reason: &str) -> Result<(), String> {
+        self.c
+            .execute(
+                "UPDATE records SET last_refusal = ?2 WHERE seq = ?1",
+                params![seq, reason],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// File path and last refusal reason, oldest first, for `status` and similar lists.
+    pub fn refusals(&self) -> Result<Vec<(String, String)>, String> {
+        let mut st = self
+            .c
+            .prepare_cached(
+                "SELECT file, last_refusal FROM records
+                 WHERE last_refusal IS NOT NULL AND last_refusal <> ''
+                 ORDER BY seq",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
     }
 
     /// (all records, not yet synced).
@@ -294,7 +329,7 @@ mod tests {
             path: path.to_str().unwrap(),
             busy_timeout_secs: 1,
             id: IdStrategy::Content,
-            migrations: &[SCHEMA_V1, crate::base::events::SCHEMA_V1],
+            migrations: &[SCHEMA_V1, crate::base::events::SCHEMA_V1, SCHEMA_V2],
         })
         .unwrap()
     }

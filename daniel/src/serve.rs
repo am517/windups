@@ -32,7 +32,15 @@ pub fn serve(
     let mut left = connections;
     while left != Some(0) {
         let (mut s, _) = l.accept().map_err(|e| e.to_string())?;
-        let mut h = |recs: &[(&str, &str)]| crate::receive::receive_batch(store, recs);
+        let mut h = |recs: &[(&str, &str)]| {
+            let results = crate::receive::receive_batch(store, recs)?;
+            for ((_, json), res) in recs.iter().zip(&results) {
+                if let Err(reason) = res {
+                    eprintln!("daniel: {}", crate::receive::refusal_message(json, reason));
+                }
+            }
+            Ok(results)
+        };
         if let Err(e) = windups::base::wire::answer(&mut s, max_frame, &mut h) {
             eprintln!("daniel: connection: {e}");
         }

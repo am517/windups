@@ -17,6 +17,15 @@ pub fn receive_batch(
         .collect())
 }
 
+/// One stderr line for a refused record: `refused <file>: <reason>`.
+pub fn refusal_message(json: &str, reason: &str) -> String {
+    let label = serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("file")?.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+        .unwrap_or_else(|| "a record".into());
+    format!("refused {label}: {reason}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,5 +81,89 @@ mod tests {
         };
         let e = receive_batch(&Store::new(&bad), &[("jack-1", &good)]).unwrap_err();
         assert!(e.starts_with("no database"), "{e}");
+    }
+
+    fn json_of(h: &Handoff) -> String {
+        let mut b = Vec::new();
+        h.write_json(&mut b).unwrap();
+        String::from_utf8(b).unwrap()
+    }
+
+    fn movie(dir: &std::path::Path, name: &str, entry: &[(&str, &str)]) -> (std::path::PathBuf, String) {
+        let f = dir.join(name);
+        std::fs::write(&f, name).unwrap();
+        let h = Handoff {
+            file: f.clone(),
+            entry: entry.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            candidates: vec![],
+            conflicts: vec![],
+            from: "jack".into(),
+            caller: None,
+        };
+        (f, json_of(&h))
+    }
+
+    #[test]
+    fn a_refusal_message_names_the_file_and_the_reason() {
+        assert_eq!(
+            refusal_message(r#"{"v":1,"file":"/media/A.mkv"}"#, "no thanks"),
+            "refused /media/A.mkv: no thanks"
+        );
+        assert_eq!(
+            refusal_message("not json", "invalid handoff JSON: x"),
+            "refused a record: invalid handoff JSON: x"
+        );
+    }
+
+    /// Typical Jack payloads (identified, user pick with earliest year, unresolved) should
+    /// be accepted. A bad JSON body is refused with a reason — the likely shape of a leftover
+    /// or truncated record among an otherwise good batch.
+    #[test]
+    fn jack_like_records_are_accepted_and_bad_json_is_refused_with_a_reason() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = StoreCfg {
+            enabled: true,
+            database: d.path().join("m.db").to_string_lossy().into(),
+            busy_timeout_secs: 1,
+            ..Default::default()
+        };
+        let mut dan = Store::new(&cfg);
+        dan.config.walter.enabled = false;
+        let (_, heat) = movie(d.path(), "Heat.1995.mkv", &[
+            ("kind", "movie"), ("title", "Heat"), ("year", "1995"),
+            ("lifecycle", "complete"), ("imdb_id", "tt0113277"),
+        ]);
+        let (_, mountain) = movie(d.path(), "Mountain.mp4", &[
+            ("kind", "movie"), ("title", "Mountain"), ("year", "2017"),
+            ("date", "2018-09-01"), ("lifecycle", "complete"),
+            ("imdb_id", "tt6203570"), ("tmdb_id", "462145"), ("thetvdb_id", "27498"),
+            ("user_pick", "true"), ("match_score", "1.0000"),
+        ]);
+        let (_, open) = movie(d.path(), "Unknown.mkv", &[
+            ("kind", "movie"), ("title", "Unknown"),
+            ("lifecycle", "not_identified"), ("resolution", "unresolved"),
+            ("unresolved_reason", "no_match"),
+        ]);
+        let (_, unverified) = movie(d.path(), "Hint.mkv", &[
+            ("kind", "movie"), ("title", "Hint"), ("year", "2001"),
+            ("lifecycle", "unverified"),
+        ]);
+        let r = receive_batch(&dan, &[
+            ("jack-1", &heat),
+            ("jack-2", &mountain),
+            ("jack-3", &open),
+            ("jack-4", &unverified),
+            ("jack-5", "{\"v\":1,not-json"),
+        ]).unwrap();
+        assert!(r[0].is_ok(), "{:?}", r[0]);
+        assert!(r[1].is_ok(), "user pick + earliest year + leftover date: {:?}", r[1]);
+        assert!(r[2].is_ok(), "{:?}", r[2]);
+        assert!(r[3].is_ok(), "{:?}", r[3]);
+        assert!(r[4].as_ref().unwrap_err().starts_with("invalid handoff JSON"), "{:?}", r[4]);
+        assert!(refusal_message("{\"v\":1,not-json", r[4].as_ref().unwrap_err())
+            .starts_with("refused a record: invalid handoff JSON"));
+        // a second send of the already-accepted Mountain (update path) must still succeed
+        let again = receive_batch(&dan, &[("jack-2", &mountain)]).unwrap();
+        assert!(again[0].is_ok(), "re-sync of an accepted record: {:?}", again[0]);
     }
 }

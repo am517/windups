@@ -128,6 +128,9 @@ Global flags and commands are in [windups_base_spec.md](windups_base_spec.md); t
 ## 8. Interactions
 - Startup lookup through assistant (Flora) → matchmaker (Oliver) → database (Daniel) + llm (Sammy), falling back to isolation.
 - Daniel: objective-only (facts) sync, per-record acks.
+- **DECIDED (2026-12-03):** If `[relationships] database` is empty (and not explicitly `"none"`) and the store is enabled, Jack falls back to Daniel's default socket when that socket file exists, using the socket transport, and prints once that he is using it because no target is configured. `"none"` in `[relationships] database` or a legacy `[archive] sync_target` opts out. If the socket is absent, the existing "no sync target configured" message also hints to start `daniel serve` or set `[relationships] database`. A configured `database = "daniel"` with `sync_transport = "library"` is unchanged.
+- **DECIDED (2026-12-03):** When the target refuses a record, the sync report lists `refused: <file> - <reason>` for each, capped by `[archive] refusal_notes` (default 5, 0 = all) with the rest summarized. `daniel serve` prints the reason to stderr. The last reason is stored on the jack.db record and shown by `jack status`. The first-run notice that `~/.local/bin/jack` was left alone (not ours) is shown once; a marker in Jack's data folder remembers it.
+
 - All windup-to-windup traffic (Daniel sync included) uses rustls (X25519+ML-KEM), same machine too.
 - Sammy: needs_judgment, the can't-decide conversations (§3) and fluid phrasing (§4).
 - Lauren: takes over tagging, art and sorting later.

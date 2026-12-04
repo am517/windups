@@ -3,11 +3,38 @@
 use super::records::{Records, now};
 use super::sync::{SendError, SyncTarget};
 
+/// One record the target refused, with enough to name it in a report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub seq: i64,
+    pub file: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SyncReport {
     pub sent: usize,
     pub rejected: usize,
+    pub refusals: Vec<Refusal>,
     pub unreachable: Option<String>,
+}
+
+/// `refused: <file> - <reason>` lines, then a count of any not shown.
+pub fn format_refusals(refusals: &[Refusal], cap: usize) -> String {
+    let show = if cap == 0 { refusals.len() } else { cap.min(refusals.len()) };
+    let mut parts: Vec<String> = refusals
+        .iter()
+        .take(show)
+        .map(|r| {
+            let file = if r.file.is_empty() { "unknown file" } else { r.file.as_str() };
+            format!("refused: {file} - {reason}", reason = r.reason)
+        })
+        .collect();
+    let rest = refusals.len().saturating_sub(show);
+    if rest > 0 {
+        parts.push(format!("and {rest} more"));
+    }
+    parts.join("; ")
 }
 
 /// Sends every unsynced record, `batch` at a time. `body` turns a stored record into what the
@@ -46,7 +73,15 @@ pub fn sync(
                     records.mark_synced(u.seq, now())?;
                     r.sent += 1;
                 }
-                Err(SendError::Rejected(_)) => r.rejected += 1,
+                Err(SendError::Rejected(reason)) => {
+                    records.mark_refusal(u.seq, &reason)?;
+                    r.refusals.push(Refusal {
+                        seq: u.seq,
+                        file: u.file.clone(),
+                        reason,
+                    });
+                    r.rejected += 1;
+                }
                 Err(SendError::Unreachable(e)) => {
                     r.unreachable = Some(e);
                     return Ok(r);
@@ -64,6 +99,7 @@ pub fn report(
     target: Option<&mut (dyn SyncTarget + '_)>,
     batch: usize,
     body: &dyn Fn(&str) -> String,
+    refusal_cap: usize,
 ) -> String {
     let synced = match target {
         None => Ok(None),
@@ -75,7 +111,12 @@ pub fn report(
         Ok(None) => "no sync target configured".into(),
         Ok(Some(r)) => match r.unreachable {
             Some(e) => format!("synced {}; target unreachable ({e})", r.sent),
-            None if r.rejected > 0 => format!("synced {}; target refused {}", r.sent, r.rejected),
+            None if r.rejected > 0 => format!(
+                "synced {}; target refused {}; {}",
+                r.sent,
+                r.rejected,
+                format_refusals(&r.refusals, refusal_cap)
+            ),
             None => format!("synced {}", r.sent),
         },
     };
