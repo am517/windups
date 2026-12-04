@@ -79,7 +79,10 @@ fn main() {
                         }
                     }
                 }
-                let report = larry::lookalike::run(&results, &mut store, &cfg.image, r.dry_run);
+                let mut report = larry::lookalike::run(&results, &mut store, &cfg.image, r.dry_run);
+                report.push_str(&larry::vlookalike::run(
+                    &results, &mut store, &cfg.video, r.dry_run,
+                ));
                 if r.json {
                     eprintln!("{report}");
                 } else {

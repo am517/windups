@@ -1,6 +1,7 @@
 //! Larry, the hashing windup. Given a file: its exact hash (re-finds renamed or moved files) and,
 //! when enabled, its look-alike fingerprint (a hint that opens proposals, never merges).
 //! Daniel calls Larry when it stores an entry; Larry never decides what a file is.
+pub mod align;
 pub mod cli;
 pub mod fingerprint;
 pub mod hash;
@@ -11,6 +12,8 @@ pub mod media;
 pub mod propose;
 pub mod record;
 pub mod store;
+pub mod video;
+pub mod vlookalike;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -26,6 +29,7 @@ pub struct Config {
     pub fingerprint: fingerprint::FingerprintCfg,
     pub store: store::StoreCfg,
     pub image: image::ImageCfg,
+    pub video: video::VideoCfg,
 }
 
 impl Config {

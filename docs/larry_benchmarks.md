@@ -49,3 +49,58 @@ Decisions:
   (`[image.distance]`).
 - **Keep available, off by default:** ahash (good on moderate crops, poor on letterbox).
 - **Dropped:** blockhash (weakest on core copies and greyscale); tile grids.
+
+## Video (card 3)
+
+Method: a local `ffmpeg` (optional, found at run time, never linked) samples about one frame per
+second as a 64x64 RGB frame; each sampled frame gets the image perceptual hashes (dhash, phash).
+The timed sequences are aligned in two steps: (1) the time shift with the lowest average bits
+differing per overlapping frame (only shifts where at least half of the shorter video overlaps);
+(2) at that shift, a frame pair matches when at least one algorithm is within its frame threshold
+(`[video.frame_distance]`); the longest matched run gives each side's coverage, which decides
+`possible_same`, `clip_of` (with offset) or `near_dup` ("close").
+
+Fixtures (generated with ffmpeg, not committed): 6 base videos of 40 s, 640x360, each with a
+moving timestamp and a moving box so the picture changes over time. Each base has 8 variants:
+low re-encode (426x240, high CRF), HEVC re-encode, a clip from 12 s to 24 s, a clip from 0 s to
+15 s, centre crop removing 30% then scaled back, letterbox, greyscale, 15 fps. 54 videos.
+Positive pairs: a base and its variant (6 per variant). Negative pairs: a variant and each of the
+other 5 bases (240 pairs).
+
+| Frame hashes | Frame thresholds (bits of 64) | Re-encodes, fps, greyscale | Clip 0-15 s | Clip 12-24 s (offset right) | Letterbox | Crop 30% | FP |
+|---|---|---|---|---|---|---|---|
+| dhash only | 10 | 16-18/18 | 6/6 | 6/6 (6/6) | 4/6 | 2/6 | 0/240 |
+| phash only | 20 | 18/18 | 6/6 | 6/6 (6/6) | 5/6 | 1/6 | 0/240 |
+| **dhash + phash, either agrees** | **dhash 10, phash 20** | **18/18** | **6/6** | **6/6 (6/6)** | **6/6** | 2/6 | **0/240** |
+
+Alignment method, same fixtures, dhash + phash:
+
+| Offset choice | Clip 12-24 s offset right |
+|---|---|
+| Most agreeing frame pairs vote (tie to the shift nearest zero) | 4/6 |
+| **Lowest average bits differing** | **6/6** |
+
+The voting method lost because dhash barely changes over a video with a repetitive background,
+so many shifts tied.
+
+Findings:
+- Sampling costs about 5-7 ms per sampled frame (mostly ffmpeg decoding), peak memory 4 MB
+  (frames are read one at a time). Aligning two 40 s sequences takes well under 1 ms.
+- Stored: 2 hashes x 8 bytes of value per second of video, plus SQLite row overhead (about 176
+  bytes per hash row with indexes, from the image benchmark): roughly 0.4 KB per second, about
+  1.3 MB per hour of video.
+- **dhash + phash together** give the best result: phash fixes the offset on repetitive pictures
+  where dhash is nearly constant, and dhash helps on crops and letterbox where phash alone is
+  weak. Accepting a frame pair when either algorithm agrees catches letterboxed copies that
+  requiring both misses (0/6 with AND).
+- An earlier fixture set with a static colour-bar source and looping test patterns gave wrong
+  offsets for every method: when the picture does not change over time, the offset cannot be
+  known. Such videos can still be proposed as `possible_same`, but the offset is arbitrary.
+- 30% crops are mostly missed, like heavy image crops. Later work.
+
+Decisions:
+- **Keep:** dhash + phash frame hashes at 1 fps, offset by lowest average distance, frame match
+  when either algorithm agrees; defaults `dhash = 10`, `phash = 20` (`[video.frame_distance]`).
+- **Dropped:** offset by vote count (wrong offsets on repetitive videos); requiring both
+  algorithms per frame (misses letterbox).
+- **Not solved:** heavy crops (30%); offset for videos whose picture does not change.

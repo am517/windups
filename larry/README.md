@@ -9,7 +9,8 @@ larry hash <video.mkv>            # partial hash (b3p:), a strong hint
 larry hash --full -j <video.mkv>  # the whole file (b3:), proof of identical bytes
 larry hash --store <video.mkv>    # also record it in larry.db
 larry hash --lookalike <image.jpg> # image look-alike hashes (dhash, phash); propose similar images
+larry hash --lookalike <video.mkv> # video frame-hash sequence (1 frame/s, needs ffmpeg); propose same, clip or close
 larry -h [-j]
 ```
 
-`hash` only reads unless `--store` or `--lookalike` is given; `--dry-run` never writes. Larry records in his own `larry.db` first. A look-alike match only opens a `possible_same` proposal, never a merge. Benchmarks: `docs/larry_benchmarks.md`.
+`hash` only reads unless `--store` or `--lookalike` is given; `--dry-run` never writes. Larry records in his own `larry.db` first. A look-alike match only opens a proposal (`possible_same`, `clip_of` with an offset, or `near_dup`), never a merge. Video look-alikes use a local ffmpeg when it is installed; without it they are skipped. Benchmarks: `docs/larry_benchmarks.md`.

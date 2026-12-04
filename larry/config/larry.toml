@@ -44,3 +44,33 @@ max_distance = 10
 [image.distance]
 dhash = 20
 phash = 24
+
+# Video look-alike sequences: about one sampled frame per second, hashed with the image
+# perceptual hashes, aligned to find the same video, a clip (with its offset) or a close edit.
+# Needs a local ffmpeg at run time; without it video look-alikes are skipped (exact hashes still
+# work). ffmpeg is never linked.
+[video]
+enabled = true
+# The ffmpeg binary: a path, or a name found on PATH. Empty = `ffmpeg`.
+ffmpeg = ""
+sample_fps = 1.0
+# Sampled frame size (square) before hashing.
+frame_size = 64
+algos = ["dhash", "phash"]
+# Bits differing (of 64) at or below which two frames count as the same picture.
+frame_max_distance = 10
+# Unmatched frames allowed in a row inside one aligned run.
+max_gap_frames = 2
+# Share of frames matched for "same" or "clip"; lower share for "close".
+coverage_match = 0.8
+coverage_close = 0.4
+# Duration ratio (shorter / longer) at or above which a full match is "same", else "clip".
+same_duration_ratio = 0.9
+# Share of the shorter video that must overlap at a time shift before that shift is considered.
+min_overlap = 0.5
+
+# Per-algorithm frame thresholds (bits, of 64). At the chosen shift, a frame pair matches when at
+# least one algorithm is within its threshold. From the benchmark (docs/larry_benchmarks.md).
+[video.frame_distance]
+dhash = 10
+phash = 20
