@@ -28,7 +28,7 @@ why = "I don't know document metadata yet"
 
 [[success_checks]]
 check = "every file processed gets exactly one entry handed to Daniel"
-test = "jack/src/run.rs::nothing_dropped_everything_explained"
+test = "jack/src/run/tests.rs::nothing_dropped_everything_explained"
 
 [[success_checks]]
 check = "no guesses: an unsettled choice is stored as not_identified with all candidates and a reason"
