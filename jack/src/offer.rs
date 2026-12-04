@@ -51,6 +51,30 @@ pub fn choose(
     picks
 }
 
+/// After a match is identified: if a pick prompt was already shown, print one
+/// confirmation line naming the chosen entry and do not ask again. The review
+/// ("see the candidates I chose from?") is only offered when no pick prompt ran.
+pub fn review_or_confirm(
+    pick_prompt_shown: bool,
+    title: &str,
+    year: &str,
+    lines: &[String],
+    read: Option<&mut dyn FnMut() -> String>,
+    label: &str,
+    out: &mut String,
+) -> bool {
+    if pick_prompt_shown {
+        let line = format!("{title} ({year}) already confirmed.");
+        eprintln!("{line}");
+        let _ = writeln!(out, "    {line}");
+        return false;
+    }
+    let Some(read) = read else {
+        return false;
+    };
+    show_chosen_labeled(lines, read, label)
+}
+
 /// After Jack chose a match himself: "see the candidates (y/n)?", then a view-only list
 /// labelled "Sources agree; showing for review." Chosen rows are marked `*`. Nothing is picked
 /// here. `--dry-run` uses the same prompts and only skips writing.
@@ -121,5 +145,48 @@ mod tests {
         assert!(!show_chosen_labeled(&["tmdb:".into()], &mut || "n".into(), "Sources agree; showing for review."));
         assert!(show_chosen_labeled(&["tmdb:".into()], &mut || "y".into(), "Sources agree; showing for review."));
         assert!(!show_chosen_labeled(&[], &mut || "y".into(), "Sources agree; showing for review."));
+    }
+
+    #[test]
+    fn a_pick_prompt_skips_the_later_review_and_confirms_the_chosen_entry() {
+        let mut out = String::new();
+        let mut asked = 0;
+        let mut read = || {
+            asked += 1;
+            "y".into()
+        };
+        assert!(!review_or_confirm(
+            true,
+            "Mountain",
+            "2017",
+            &["1. Mountain (2017) - score 1.00".into()],
+            Some(&mut read),
+            "Sources agree; showing for review.",
+            &mut out,
+        ));
+        assert_eq!(asked, 0, "must not ask again after a pick prompt");
+        assert!(
+            out.contains("Mountain (2017) already confirmed."),
+            "{out}"
+        );
+        assert!(!out.contains("see the candidates"), "{out}");
+
+        let mut out = String::new();
+        let mut asked = 0;
+        let mut read = || {
+            asked += 1;
+            "n".into()
+        };
+        assert!(!review_or_confirm(
+            false,
+            "Mountain",
+            "2017",
+            &["1. Mountain (2017) - score 1.00".into()],
+            Some(&mut read),
+            "Sources agree; showing for review.",
+            &mut out,
+        ));
+        assert_eq!(asked, 1, "review is offered only when no pick prompt ran");
+        assert!(!out.contains("already confirmed"), "{out}");
     }
 }

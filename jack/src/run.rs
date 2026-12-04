@@ -1050,7 +1050,7 @@ mod tests {
         let mut answers = vec!["2".to_string(), "more".to_string(), "y".to_string()];
         let mut read = || answers.pop().unwrap();
         let mut out = String::new();
-        let settled = crate::process::pick(
+        let picked = crate::process::pick(
             &cfg,
             &mut meta,
             &mut found,
@@ -1068,7 +1068,7 @@ mod tests {
                 .iter()
                 .any(|(_, m)| m.get("title").is_some_and(|t| t == "Mountain Three"))
         );
-        assert!(settled, "{out}");
+        assert!(picked.settled, "{out}");
         assert_eq!(meta.get("title").map(String::as_str), Some("Mountain"));
         assert_eq!(meta.get("year").map(String::as_str), Some("2005"));
     }

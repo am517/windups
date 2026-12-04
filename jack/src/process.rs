@@ -250,6 +250,7 @@ pub(crate) fn process(
             unresolved = false;
         }
     }
+    let mut pick_prompt_shown = false;
     if unresolved && !crate::escalate::sammy_available() && !cfg.windup {
         let mut stdin = || {
             let mut line = String::new();
@@ -262,7 +263,7 @@ pub(crate) fn process(
             } else {
                 None
             };
-        let settled = pick(
+        let picked = pick(
             cfg,
             &mut meta,
             &mut found,
@@ -271,8 +272,9 @@ pub(crate) fn process(
             prompt,
             out,
         );
-        unresolved = !settled;
-        if settled {
+        pick_prompt_shown = picked.prompted;
+        unresolved = !picked.settled;
+        if picked.settled {
             // The earlier "sources disagree" note is stale once the user picked.
             hk.open.retain(|i| i.file != file);
             for k in ["resolution", "unresolved_reason", "unresolved_detail"] {
@@ -430,7 +432,7 @@ pub(crate) fn process(
             let _ = std::io::stdin().read_line(&mut line);
             line
         };
-        let _ = pick(
+        pick_prompt_shown |= pick(
             cfg,
             &mut meta,
             &mut found,
@@ -438,7 +440,8 @@ pub(crate) fn process(
             http,
             Some(&mut stdin),
             out,
-        );
+        )
+        .prompted;
     }
     if !dry && !print {
         match crate::handoff::hand_over(path, &meta, &found, &cfg.archive) {
@@ -492,27 +495,40 @@ pub(crate) fn process(
     for line in crate::conflicts::format(&crate::conflicts::find(&meta, &found)) {
         let _ = writeln!(out, "    {line}");
     }
-    // Jack chose himself: a person may look at the candidates, the chosen ones marked
-    if !cfg.windup && cfg.candidates.ask && crate::offer::person_is_here() {
-        let mut list = crate::pick::list_without(title, &found, &cfg.candidates.unpickable);
-        let picked = found
-            .iter()
-            .any(|(_, m)| m.get("user_pick").is_some_and(|v| v == "true"))
-            || meta.get("user_pick").is_some_and(|v| v == "true");
-        if picked {
-            list = list.only_picked(&found);
-        }
-        let label = if picked {
-            "Your pick; showing for review."
-        } else {
-            "Sources agree; showing for review."
-        };
-        crate::offer::show_chosen_labeled(&list.marked(&found, &meta), &mut || {
-            let mut line = String::new();
-            let _ = std::io::stdin().read_line(&mut line);
-            line
-        }, label);
+    // A pick prompt already showed the list: confirm the chosen entry, do not ask again.
+    // The view-only review is only offered when no pick prompt was shown.
+    let mut list = crate::pick::list_without(title, &found, &cfg.candidates.unpickable);
+    let picked = found
+        .iter()
+        .any(|(_, m)| m.get("user_pick").is_some_and(|v| v == "true"))
+        || meta.get("user_pick").is_some_and(|v| v == "true");
+    if picked {
+        list = list.only_picked(&found);
     }
+    let label = if picked {
+        "Your pick; showing for review."
+    } else {
+        "Sources agree; showing for review."
+    };
+    let mut stdin = || {
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+        line
+    };
+    let review = if !cfg.windup && cfg.candidates.ask && crate::offer::person_is_here() {
+        Some(&mut stdin as &mut dyn FnMut() -> String)
+    } else {
+        None
+    };
+    crate::offer::review_or_confirm(
+        pick_prompt_shown,
+        title,
+        year,
+        &list.marked(&found, &meta),
+        review,
+        label,
+        out,
+    );
     if print {
         print_meta(path, s, cfg, &meta, pr);
     }
@@ -642,10 +658,16 @@ fn incomplete(
     Ok(())
 }
 
+/// Result of a candidate pick: whether it settled the match, and whether a person was prompted.
+pub(crate) struct PickResult {
+    pub settled: bool,
+    pub prompted: bool,
+}
+
 /// Can't decide, no Sammy: list the candidates by source and take the user's picks (typed on a
 /// terminal via `prompt`, or `--pick`). "more" at the prompt searches again with more results.
 /// Each pick's full details are fetched from its source before consensus; picked candidates are
-/// confirming sources and the rest are ignored. True when the picks settle the match.
+/// confirming sources and the rest are ignored.
 pub(crate) fn pick(
     cfg: &Config,
     meta: &mut Meta,
@@ -654,7 +676,8 @@ pub(crate) fn pick(
     http: &dyn Http,
     prompt: Option<&mut dyn FnMut() -> String>,
     out: &mut String,
-) -> bool {
+) -> PickResult {
+    let prompted = prompt.is_some();
     // Score against the filename/query, not embedded tags the filename contradicts.
     let title = q
         .map(|q| q.title.clone())
@@ -720,13 +743,13 @@ pub(crate) fn pick(
             None
         }
     };
-    let Some(typed) = typed else { return false };
+    let Some(typed) = typed else { return PickResult { settled: false, prompted } };
     let picks = match list.parse(&typed) {
-        Ok(p) if p.is_empty() => return false,
+        Ok(p) if p.is_empty() => return PickResult { settled: false, prompted },
         Ok(p) => p,
         Err(e) => {
             let _ = writeln!(out, "    pick: {e}");
-            return false;
+            return PickResult { settled: false, prompted };
         }
     };
     // a pick from a search list carries only a name, a year and an id: fetch its full details
@@ -751,7 +774,7 @@ pub(crate) fn pick(
                 );
                 meta.insert("unresolved_reason".into(), "pick_fetch_failed".into());
                 meta.insert("unresolved_detail".into(), format!("{base}: {e}"));
-                return false;
+                return PickResult { settled: false, prompted };
             }
         }
     }
@@ -803,13 +826,13 @@ pub(crate) fn pick(
                 }
             }
             *meta = m;
-            true
+            PickResult { settled: true, prompted }
         }
         crate::decide::Decision::Unresolved { reason, detail, .. } => {
             let _ = writeln!(out, "    pick: {detail}");
             meta.insert("unresolved_reason".into(), reason.into());
             meta.insert("unresolved_detail".into(), detail);
-            false
+            PickResult { settled: false, prompted }
         }
     }
 }
