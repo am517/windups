@@ -358,7 +358,7 @@ pub fn run_record(args: &[String]) -> Result<String, String> {
             "--dry-run" | "-n" => dry_run = true,
             "-h" | "--help" => return Err(record_usage().into()),
             s if s.starts_with('-') => {
-                return Err(format!("unknown argument: {s}\n{}", record_usage()))
+                return Err(format!("unknown argument: {s}\n{}", record_usage()));
             }
             s => return Err(format!("unexpected argument: {s}\n{}", record_usage())),
         }
@@ -564,22 +564,26 @@ mod tests {
         )
         .unwrap();
         assert!(again.contains("language en"), "{again}");
-        assert!(write_judgement(&media, 99, &j, false)
+        assert!(
+            write_judgement(&media, 99, &j, false)
+                .unwrap_err()
+                .contains("no media record")
+        );
+        assert!(
+            write_judgement(
+                &media,
+                1,
+                &Judgement {
+                    language: "en".into(),
+                    language_confidence: 1.5,
+                    speaker_count: None,
+                    speaker_confidence: None,
+                },
+                false,
+            )
             .unwrap_err()
-            .contains("no media record"));
-        assert!(write_judgement(
-            &media,
-            1,
-            &Judgement {
-                language: "en".into(),
-                language_confidence: 1.5,
-                speaker_count: None,
-                speaker_confidence: None,
-            },
-            false,
-        )
-        .unwrap_err()
-        .contains("language_confidence"));
+            .contains("language_confidence")
+        );
     }
 
     fn count(c: &Connection, sql: &str) -> i64 {
