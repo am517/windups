@@ -1,4 +1,3 @@
-
 use super::*;
 fn d0(q: &Query, s: &Settings, f: &[(String, Meta)]) -> Decision {
     decide(q, s, f, 0, 0.90)
