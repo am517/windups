@@ -67,6 +67,25 @@ fn main() {
                     eprint!("{}", larry::record::lines(&results, &outcomes));
                 }
             }
+            if r.lookalike {
+                let mut store = None;
+                if !r.dry_run {
+                    let db = cfg.store.path();
+                    match larry::store::Store::open(&db, cfg.store.busy_timeout_secs) {
+                        Ok(s) => store = Some(s),
+                        Err(e) => {
+                            eprintln!("larry: cannot open {}: {e}", db.display());
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                let report = larry::lookalike::run(&results, &mut store, &cfg.image, r.dry_run);
+                if r.json {
+                    eprintln!("{report}");
+                } else {
+                    print!("{report}");
+                }
+            }
             if results.iter().any(|(_, h)| h.is_err()) {
                 std::process::exit(1);
             }

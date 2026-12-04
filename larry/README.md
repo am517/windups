@@ -7,7 +7,9 @@ entry. Look-alike matches only open proposals. See `../windups/WINDUPS.md`.
 ```zsh
 larry hash <video.mkv>            # partial hash (b3p:), a strong hint
 larry hash --full -j <video.mkv>  # the whole file (b3:), proof of identical bytes
+larry hash --store <video.mkv>    # also record it in larry.db
+larry hash --lookalike <image.jpg> # image look-alike hashes (dhash, phash); propose similar images
 larry -h [-j]
 ```
 
-`hash` only reads: it stores nothing and changes no file. Where Larry keeps his own records (`larry.db`, then synced to Daniel) is still an open question (`docs/larry_spec.md`).
+`hash` only reads unless `--store` or `--lookalike` is given; `--dry-run` never writes. Larry records in his own `larry.db` first. A look-alike match only opens a `possible_same` proposal, never a merge. Benchmarks: `docs/larry_benchmarks.md`.

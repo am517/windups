@@ -4,8 +4,11 @@
 pub mod cli;
 pub mod fingerprint;
 pub mod hash;
+pub mod image;
 pub mod kinds;
+pub mod lookalike;
 pub mod media;
+pub mod propose;
 pub mod record;
 pub mod store;
 
@@ -22,6 +25,7 @@ pub struct Config {
     pub hash: hash::HashCfg,
     pub fingerprint: fingerprint::FingerprintCfg,
     pub store: store::StoreCfg,
+    pub image: image::ImageCfg,
 }
 
 impl Config {

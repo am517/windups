@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// The command line, without the "usage:" label (help adds its own).
 pub const COMMAND_LINE: &str =
-    "larry hash [--full] [--store] [-j] [--dry-run] FILE... | larry -h [-j]";
+    "larry hash [--full] [--store] [--lookalike] [-j] [--dry-run] FILE... | larry -h [-j]";
 
 pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}")
@@ -21,6 +21,8 @@ pub struct Request {
     pub store: bool,
     /// Change nothing; say what would be stored.
     pub dry_run: bool,
+    /// Also compute image look-alike hashes and propose similar images.
+    pub lookalike: bool,
     pub files: Vec<PathBuf>,
 }
 
@@ -30,6 +32,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
         json: false,
         store: false,
         dry_run: false,
+        lookalike: false,
         files: Vec::new(),
     };
     for a in args {
@@ -38,6 +41,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
             "-j" | "--json" => r.json = true,
             "--store" => r.store = true,
             "--dry-run" | "-n" => r.dry_run = true,
+            "--lookalike" => r.lookalike = true,
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
             s => r.files.push(PathBuf::from(s)),
         }
@@ -139,6 +143,7 @@ mod tests {
             json: false,
             store: false,
             dry_run: false,
+            lookalike: false,
             files: vec![big.clone(), missing],
         };
         let r = hash_all(&partial, &cfg);

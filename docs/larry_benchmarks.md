@@ -1,0 +1,51 @@
+# Larry benchmarks: hash kinds and methods
+
+Each hash kind is benchmarked for accuracy against CPU, memory and storage cost on generated
+samples. Fixtures are generated locally (PIL for images, ffmpeg for video and audio) and are not
+committed. Times are from one Linux box (8 cores), release build; treat them as relative.
+
+Columns: **recall** = share of true copies found; **FP** = false matches among different files.
+A threshold is chosen at 0 false matches on the benchmark set unless noted.
+
+## Images (card 2)
+
+Fixtures: 12 procedural base pictures (1024x768: gradients, shapes, light noise). Each has 13
+variants: resize to 50% and 25%; JPEG quality 30 and 10; centre crop removing 10%, 25% or 50% of
+each side; brightness +30%; greyscale; rotate 5 degrees; Gaussian blur; letterbox (black bars,
+4:3 in 16:9); horizontal mirror. 168 images. Positive pairs: a base and its variant (12 per
+variant). Negative pairs: two different bases (66 unique pairs).
+
+Algorithms, all from `image_hasher` (pure Rust; image decoding by the `image` crate, pure Rust):
+
+| Method | ms/image incl. decode | Peak memory (streaming) | Stored bytes/image* | Core copies found (0 FP) | Crop 25% | Crop 50% | Letterbox | Mirror |
+|---|---|---|---|---|---|---|---|---|
+| dhash (64-bit), threshold 16 | 6.9 | 8 MB | ~176 | 105/108 | 4/12 | 1/12 | 0/12 | 0/12 |
+| phash (64-bit, DCT), threshold 18 | 7.0 | 9 MB | ~176 | 106/108 | 3/12 | 0/12 | 9/12 | 0/12 |
+| ahash (64-bit, mean), threshold 15 | 6.7 | 9 MB | ~176 | 106/108 | 11/12 | 4/12 | 0/12 | 2/12 |
+| blockhash (64-bit), threshold 15 | 4.5 | 9 MB | ~176 | 97/108 | 11/12 | 5/12 | 0/12 | 1/12 |
+| **dhash AND phash**, thresholds 20 / 24 | ~9 | 9 MB | ~350 | **108/108** | 4/12 | 0/12 | 5/12 | 0/12 |
+| dhash AND phash, looser 24 / 28 | ~9 | 9 MB | ~350 | 108/108 | 10/12 | 1/12 | 10/12 | 0/12 |
+| tile 2x2 dhash (4 x 64-bit) | 5.6 (hash only) | – | ~700 | worse than dhash on crops | 0/12 | 0/12 | 0/12 | 0/12 |
+| tile 3x3 dhash (9 x 64-bit) | 5.7 (hash only) | – | ~1,600 | worse | 0/12 | 0/12 | 0/12 | 0/12 |
+
+"Core copies" = resize 50/25, JPEG q30/q10, crop 10%, brightness, greyscale, blur, rotate 5
+(9 variants x 12 = 108).
+\*SQLite size of `files` + `hashes` rows and indexes for 10,000 images, divided by 10,000.
+
+Findings:
+- Every algorithm finds resized, recompressed, blurred, brightened and greyscale copies.
+- **dhash AND phash** is the best trade: each can be looser than on its own because both must
+  agree, so rotation (5 degrees) and letterboxing improve with no false match.
+- The looser pair (24 / 28) also finds 10/12 of the 25% crops and 10/12 letterboxed copies at
+  0 FP here, but 24 bits of 64 is loose and the negative set is small (66 pairs), so the default
+  is the middle pair **dhash 20, phash 24**: core 108/108, crop 25% 4/12, letterbox 5/12.
+- Heavy crops (50%) and mirrors are not found by any whole-image hash. Mirrors need a mirrored
+  hash pass; heavy crops need local features. Both are later work.
+- Tile grids (crop-resistant idea) did worse than plain dhash on crops here (small tiles lose
+  structure, and matching any tile to any tile raises noise). **Dropped.**
+
+Decisions:
+- **Keep:** dhash and phash, combined with AND; defaults `dhash = 20`, `phash = 24`
+  (`[image.distance]`).
+- **Keep available, off by default:** ahash (good on moderate crops, poor on letterbox).
+- **Dropped:** blockhash (weakest on core copies and greyscale); tile grids.

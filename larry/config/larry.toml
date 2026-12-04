@@ -26,3 +26,21 @@ personality = ""
 # Empty = larry.db in Larry's folder (the standard windup layout).
 database = ""
 busy_timeout_secs = 5
+
+# Image look-alike hashes (perceptual). A close match only opens a possible_same proposal.
+[image]
+enabled = true
+# Which algorithms to compute: dhash, phash, ahash, blockhash.
+algos = ["dhash", "phash"]
+# Hash side in bits; 8 = a 64-bit hash.
+hash_size = 8
+# Bits differing at or below which a proposal is opened (used when no per-algorithm value below).
+max_distance = 10
+
+# Per-algorithm thresholds (bits, of 64). A proposal needs every shared algorithm within its
+# threshold. From the benchmark (docs/larry_benchmarks.md): dhash 20 and phash 24 together found
+# every resized, recompressed, blurred, brightened, greyscale and slightly rotated copy, and some
+# 25% crops and letterboxed copies, with no false match among different pictures.
+[image.distance]
+dhash = 20
+phash = 24

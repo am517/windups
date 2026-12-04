@@ -12,7 +12,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
 /// Ordered migrations; index + 1 is the schema version (`PRAGMA user_version`).
-const MIGRATIONS: &[&str] = &[include_str!("../schema/001_hashes.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../schema/001_hashes.sql"),
+    include_str!("../schema/002_proposals.sql"),
+];
 
 /// Settings for Larry's store (`[store]` in larry.toml).
 #[derive(serde::Deserialize, Debug, Clone)]
@@ -301,7 +304,7 @@ mod tests {
         let f = d.path().join("a.bin");
         std::fs::write(&f, b"hello").unwrap();
         let mut s = Store::open(&d.path().join("larry.db"), 5).unwrap();
-        assert_eq!(s.version().unwrap(), 1);
+        assert_eq!(s.version().unwrap(), 2);
         let hs = [
             rec(HashKind::Exact, "blake3", "b3:aa"),
             rec(HashKind::Perceptual, "dhash", "00ff"),
