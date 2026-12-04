@@ -33,6 +33,7 @@ orchestrates others. This file is the contract. Anything shared lives in this re
 - **Rover**: refines other windups, bound by each one's purpose and success checks; proposes and tests, never applies unreviewed.
 - **Beth**: trains LoRAs from each windup's training phrases and parameters (later; until then LoRAs are made manually).
 - **George**: the backup windup; receives each windup's checked snapshots and organizes and cares for them outside the windup folders.
+- **Charles**: the download windup; obtains material on demand, only with an outstanding warrant, into Daniel first.
 
 ## Roster
 
@@ -64,6 +65,7 @@ Every named windup has a crate. The name registry is [`NAMES.md`](NAMES.md).
 | Beth | trains LoRAs from each windup's training phrases and parameters | stub crate | — |
 | Olivia | timestamped subtitles by speech-to-text when they are missing | stub crate | — |
 | George | backups: receives each windup's checked snapshots and organizes and cares for them outside the windup folders | stub crate | — |
+| Charles | downloads: obtains material on demand, only with an outstanding warrant, into Daniel first | stub crate | — |
 
 ## Build order
 

@@ -35,9 +35,9 @@ the warrant does not end.
   config. Once Daniel has ingested an item, it moves out of the download folder promptly.
 - Tools: yt-dlp, aria2, wget and curl, plus the internetarchive `ia` CLI and rclone (suggested).
   The most efficient tool available is preferred; each is optional and detected at runtime.
-- Search: **OPEN** (the owner is undecided; resource use matters). SearXNG is fairly light (a small
+- Search: **Grok Bot decided (interim, 2026-12-04), for the owner to review.** Use a configured local SearXNG when it answers, otherwise open the user's own browser. SearXNG is a native or Homebrew install only, not Docker. Config: `[search] prefer`, `searxng_url`, `timeout_ms`, `browser_search_url`. SearXNG is fairly light (a small
   Python service); driving a full browser per query is heavier. Suggested: use SearXNG when it is
   installed, with the user's own browser (for signed-in sites) as the fallback.
 
 ## 5. Open questions
-1. **Search** (§4): confirm SearXNG-if-installed with the browser as fallback, or choose otherwise.
+1. **Search** (§4): interim default is local SearXNG when it answers, browser fallback (Grok Bot decided, for review).

@@ -73,6 +73,7 @@ None yet.
 | Beth | trains LoRAs from each windup's training phrases and parameters | Empathetic | stub | — | 2026-11-05 |
 | Olivia | subtitles: timestamped speech-to-text when they are missing | Perky | stub | — | 2026-11-27 |
 | George | backups: receives each windup's checked snapshots and organizes and cares for them outside the windup folders | Wily | stub | — | 2026-11-20 |
+| Charles | downloads: obtains material on demand, only with an outstanding warrant, into Daniel first (PROPOSED) | TBD (proposed) | stub | — | 2026-11-27 |
 
 ## Proposed names (no crate yet)
 
@@ -80,4 +81,3 @@ Named but not created. A name moves up to the Registry when its windup is create
 
 | Name | Role | Personality | Named | Spec or PR |
 | --- | --- | --- | --- | --- |
-| Charles | downloads: obtains material on demand, only with an outstanding warrant, into Daniel first (PROPOSED) | TBD | 2026-11-27 | docs/charles_spec.md |

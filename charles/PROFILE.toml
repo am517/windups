@@ -1,0 +1,11 @@
+name = "charles"
+role = "downloads"
+summary = "Charles obtains material on demand, only with an outstanding warrant, into Daniel first."
+purpose = "Obtain requested material, on demand, and hand it to Daniel first."
+personality = "TBD"
+personality_status = "proposed"
+status = "stub"
+
+[[success_checks]]
+check = "nothing is downloaded until it is needed and a warrant is outstanding"
+pending = "stub: no test yet"

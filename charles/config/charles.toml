@@ -1,0 +1,19 @@
+# Charles's tweakables. No keys. Nothing is downloaded by search.
+
+[search]
+# "searxng" = use a configured local SearXNG when it answers, else the user's own browser.
+# "browser" = always plan the user's own browser.
+prefer = "searxng"
+# Base URL of a local SearXNG installed natively or with Homebrew. Do not use Docker.
+# Empty = none configured, so search falls back to the browser.
+# Only loopback hosts are contacted (127.0.0.1, localhost, ::1).
+searxng_url = ""
+# Milliseconds to wait for the local instance to answer.
+timeout_ms = 800
+# URL opened in the user's browser. {query} is replaced with the percent-encoded query.
+# Empty = do not pick a search engine; open the browser and print the query.
+browser_search_url = ""
+
+[files]
+# Empty = <charles data folder>/downloads/
+download_dir = ""
