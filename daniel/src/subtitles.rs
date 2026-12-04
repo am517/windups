@@ -188,10 +188,10 @@ pub fn write_judgement(
         return Err("language is required".into());
     }
     let language_confidence = confidence("language_confidence", j.language_confidence)?;
-    if let Some(n) = j.speaker_count {
-        if n < 0 {
-            return Err(format!("speaker_count cannot be negative, not {n}"));
-        }
+    if let Some(n) = j.speaker_count
+        && n < 0
+    {
+        return Err(format!("speaker_count cannot be negative, not {n}"));
     }
     if let Some(v) = j.speaker_confidence {
         confidence("speaker_confidence", v)?;

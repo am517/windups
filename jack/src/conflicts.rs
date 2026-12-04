@@ -159,18 +159,17 @@ pub fn apply_earliest_year(chosen: &mut Meta, found: &[(String, Meta)]) -> Vec<S
     }
     let mut listed: Vec<(i32, String, String)> = Vec::new(); // year, source, original
     for (src, m) in &same {
-        if let Some(raw) = m.get("year") {
-            if let Some(y) = year4(raw) {
-                listed.push((y, (*src).clone(), raw.chars().take(4).collect()));
-            }
+        if let Some(raw) = m.get("year")
+            && let Some(y) = year4(raw)
+        {
+            listed.push((y, (*src).clone(), raw.chars().take(4).collect()));
         }
     }
-    if let Some(raw) = chosen.get("year") {
-        if let Some(y) = year4(raw) {
-            if !listed.iter().any(|(ly, s, _)| *ly == y && s == "chosen") {
-                listed.push((y, "chosen".into(), raw.chars().take(4).collect()));
-            }
-        }
+    if let Some(raw) = chosen.get("year")
+        && let Some(y) = year4(raw)
+        && !listed.iter().any(|(ly, s, _)| *ly == y && s == "chosen")
+    {
+        listed.push((y, "chosen".into(), raw.chars().take(4).collect()));
     }
     if listed.is_empty() {
         return vec![];

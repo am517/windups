@@ -14,6 +14,7 @@ mod facts;
 mod fetch;
 mod filemeta;
 mod handoff;
+mod id_merge;
 mod matcher;
 mod meta;
 mod objective;

@@ -101,12 +101,11 @@ impl Daniel for Store<'_> {
             &self.larry.fingerprint,
         )?;
         if out.starts_with("database:") {
-            if let Ok(db) = store::db_path(self.store) {
-                if let Ok(Some(msg)) =
+            if let Ok(db) = store::db_path(self.store)
+                && let Ok(Some(msg)) =
                     crate::subtitles::after_video_saved(&db, &h.file, &self.config, false)
-                {
-                    out += &format!("; {msg}");
-                }
+            {
+                out += &format!("; {msg}");
             }
             if let Some(n) = self.after_store(h, before.as_ref()) {
                 out += &format!("; {n}");
