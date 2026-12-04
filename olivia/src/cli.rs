@@ -1,6 +1,5 @@
 //! `olivia verify` and `olivia transcribe`. Neither downloads a model.
 use crate::config::Config;
-use crate::language;
 use crate::runner;
 use crate::subtitles;
 use std::path::{Path, PathBuf};
@@ -150,27 +149,37 @@ fn transcribe(r: &Request, cfg: &Config) -> Result<String, String> {
             };
         }
     }
-    let lang = language::choose(
-        &r.indicators.iter().map(String::as_str).collect::<Vec<_>>(),
-        &cfg.language.fallback,
-    );
+    let clues: Vec<&str> = r.indicators.iter().map(String::as_str).collect();
+    let judgement = crate::judgement::Judgement::from_clues(&clues, &cfg.language.fallback);
     let model = cfg
         .models
         .speech
         .first()
         .ok_or_else(|| "set models.speech to the approved list".to_string())?;
-    let plan = runner::plan(cfg, path, model, &lang, 2)?;
+    let plan = runner::plan(cfg, path, model, &judgement.language, 2)?;
     if r.dry_run {
         return Ok(if r.json {
             serde_json::json!({
                 "v":1,"ok":true,"dry_run":true,
                 "binary":plan.binary,"args":plan.args,
-                "model":plan.model,"language":plan.language,"diarizer":plan.diarizer
+                "model":plan.model,"diarizer":plan.diarizer,
+                "language":judgement.language,
+                "language_confidence":judgement.language_confidence,
+                "speaker_count":judgement.speaker_count,
+                "speaker_confidence":judgement.speaker_confidence,
             })
             .to_string()
                 + "\n"
         } else {
-            runner::human_plan(&plan)
+            let mut out = runner::human_plan(&plan);
+            out.push_str(&format!(
+                "would return language {} (confidence {}), speaker_count {:?}, speaker_confidence {:?}\n",
+                judgement.language,
+                judgement.language_confidence,
+                judgement.speaker_count,
+                judgement.speaker_confidence
+            ));
+            out
         });
     }
     Err(

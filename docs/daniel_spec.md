@@ -212,9 +212,13 @@ All of this is **PROPOSED**; nothing is built.
 - Walter may flag dead or changed source links by adding items to Julie's task list.
 - **Missing subtitles (DECIDED, 2026-12-03):** Daniel calls Olivia only when subtitles are
   missing: (a) when a video is added through Daniel and has no subtitles, or (b) when Walter
-  notices missing subtitles. Interpretation, pending the owner's confirmation: Walter files a
-  missing-subtitles finding (report only) and Daniel then calls Olivia (`daniel take-subtitles`,
-  honoring `--dry-run`).
+  notices missing subtitles. Walter files a missing-subtitles finding (report only) and Daniel
+  then calls Olivia (`daniel take-subtitles`, honoring `--dry-run`).
+- **Olivia is the boss of subtitles (DECIDED, 2026-12-03):** she determines the language and the
+  number of speakers, and her confidence for each. Daniel is the sole writer: Olivia returns
+  `language`, `language_confidence`, `speaker_count`, and `speaker_confidence`, and Daniel writes
+  them to the media record (`daniel record-subtitles`, honoring `--dry-run`). Confidence is a
+  number from 0 to 1. `language` uses the existing column; the other three are schema v13.
 - Metadata only, and each source's terms are respected. Amazon still needs the API check first
   (jack_spec).
 - Status of a work: `obtained`, `not_obtained` or `paywalled` (PROPOSED), so the edge of what can be

@@ -119,7 +119,7 @@ pub fn after_video_saved(
 }
 
 /// Take Walter's pending missing-subtitles findings and call Olivia for each.
-/// Interpretation, pending the owner's confirmation: Walter only files the finding.
+/// Walter only files the finding; Daniel is the one who calls her.
 pub fn take_findings(
     media: &Connection,
     tasks: &Connection,
@@ -157,6 +157,86 @@ pub fn take_findings(
         tasks::settle(tasks, task_id)?;
     }
     Ok(out)
+}
+
+/// Fields Olivia returns; Daniel is the sole writer of them on the media record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Judgement {
+    pub language: String,
+    pub language_confidence: f64,
+    pub speaker_count: Option<i64>,
+    pub speaker_confidence: Option<f64>,
+}
+
+fn confidence(name: &str, v: f64) -> Result<f64, String> {
+    if (0.0..=1.0).contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!("{name} must be between 0 and 1, not {v}"))
+    }
+}
+
+/// Write Olivia's judgement onto the media record. `--dry-run` writes nothing.
+pub fn write_judgement(
+    media: &Connection,
+    media_id: i64,
+    j: &Judgement,
+    dry_run: bool,
+) -> Result<String, String> {
+    let language = j.language.trim();
+    if language.is_empty() {
+        return Err("language is required".into());
+    }
+    let language_confidence = confidence("language_confidence", j.language_confidence)?;
+    if let Some(n) = j.speaker_count {
+        if n < 0 {
+            return Err(format!("speaker_count cannot be negative, not {n}"));
+        }
+    }
+    if let Some(v) = j.speaker_confidence {
+        confidence("speaker_confidence", v)?;
+    }
+    let exists: i64 = media
+        .query_row(
+            "SELECT count(*) FROM media WHERE id = ?1",
+            [media_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if exists == 0 {
+        return Err(format!("no media record #{media_id}"));
+    }
+    let summary = format!(
+        "language {language} (confidence {language_confidence}), speaker_count {:?}, speaker_confidence {:?}",
+        j.speaker_count, j.speaker_confidence
+    );
+    if dry_run {
+        return Ok(format!(
+            "dry run: would write {summary} on media #{media_id}"
+        ));
+    }
+    let n = media
+        .execute(
+            "UPDATE media
+             SET language = ?1,
+                 language_confidence = ?2,
+                 speaker_count = ?3,
+                 speaker_confidence = ?4,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?5",
+            rusqlite::params![
+                language,
+                language_confidence,
+                j.speaker_count,
+                j.speaker_confidence,
+                media_id
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("no media record #{media_id}"));
+    }
+    Ok(format!("wrote {summary} on media #{media_id}"))
 }
 
 /// `daniel take-subtitles [--db PATH] [--dry-run]`: take Walter's pending findings and call Olivia.
@@ -215,6 +295,107 @@ pub fn run(args: &[String]) -> Result<String, String> {
         });
     }
     Ok(msgs.join("\n") + "\n")
+}
+
+/// `daniel record-subtitles [--db PATH] --id N --language LANG --language-confidence F
+/// [--speaker-count N] [--speaker-confidence F] [--dry-run]`: write Olivia's judgement.
+pub fn record_usage() -> &'static str {
+    "usage: daniel record-subtitles [--db PATH] --id N --language LANG --language-confidence F [--speaker-count N] [--speaker-confidence F] [--dry-run]"
+}
+
+pub fn run_record(args: &[String]) -> Result<String, String> {
+    let mut db = String::new();
+    let mut dry_run = false;
+    let mut id: Option<i64> = None;
+    let mut language = String::new();
+    let mut language_confidence: Option<f64> = None;
+    let mut speaker_count: Option<i64> = None;
+    let mut speaker_confidence: Option<f64> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || {
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{a} needs a value\n{}", record_usage()))
+        };
+        match a.as_str() {
+            "--db" => db = val()?,
+            "--id" => {
+                let v = val()?;
+                id =
+                    Some(v.parse().map_err(|_| {
+                        format!("--id needs a number, not {v}\n{}", record_usage())
+                    })?);
+            }
+            "--language" => language = val()?,
+            "--language-confidence" => {
+                let v = val()?;
+                language_confidence = Some(v.parse().map_err(|_| {
+                    format!(
+                        "--language-confidence needs a number, not {v}\n{}",
+                        record_usage()
+                    )
+                })?);
+            }
+            "--speaker-count" => {
+                let v = val()?;
+                speaker_count = Some(v.parse().map_err(|_| {
+                    format!(
+                        "--speaker-count needs a number, not {v}\n{}",
+                        record_usage()
+                    )
+                })?);
+            }
+            "--speaker-confidence" => {
+                let v = val()?;
+                speaker_confidence = Some(v.parse().map_err(|_| {
+                    format!(
+                        "--speaker-confidence needs a number, not {v}\n{}",
+                        record_usage()
+                    )
+                })?);
+            }
+            "--dry-run" | "-n" => dry_run = true,
+            "-h" | "--help" => return Err(record_usage().into()),
+            s if s.starts_with('-') => {
+                return Err(format!("unknown argument: {s}\n{}", record_usage()))
+            }
+            s => return Err(format!("unexpected argument: {s}\n{}", record_usage())),
+        }
+    }
+    let media_id = id.ok_or_else(|| format!("--id is required\n{}", record_usage()))?;
+    let language_confidence = language_confidence
+        .ok_or_else(|| format!("--language-confidence is required\n{}", record_usage()))?;
+    if language.trim().is_empty() {
+        return Err(format!("--language is required\n{}", record_usage()));
+    }
+    let media_path = if db.is_empty() {
+        crate::store::db_path(&crate::StoreCfg {
+            enabled: true,
+            database: String::new(),
+            fallback_suffix: ".json".into(),
+            busy_timeout_secs: 5,
+            ..Default::default()
+        })?
+    } else {
+        std::path::PathBuf::from(db)
+    };
+    if !media_path.exists() {
+        return Err(format!("no media catalog at {}", media_path.display()));
+    }
+    let media = windups::db::open(&media_path)?;
+    let msg = write_judgement(
+        &media,
+        media_id,
+        &Judgement {
+            language,
+            language_confidence,
+            speaker_count,
+            speaker_confidence,
+        },
+        dry_run,
+    )?;
+    Ok(msg + "\n")
 }
 
 #[cfg(test)]
@@ -330,6 +511,75 @@ mod tests {
             ),
             1
         );
+    }
+
+    #[test]
+    fn olivia_judgement_is_written_and_a_dry_run_writes_nothing() {
+        let (_d, media, _tasks) = media_and_tasks();
+        media
+            .execute(
+                "INSERT INTO media(kind, title) VALUES ('movie', 'A Film')",
+                [],
+            )
+            .unwrap();
+        let j = Judgement {
+            language: "ja".into(),
+            language_confidence: 0.9,
+            speaker_count: Some(2),
+            speaker_confidence: Some(0.8),
+        };
+        let dry = write_judgement(&media, 1, &j, true).unwrap();
+        assert!(dry.contains("dry run"), "{dry}");
+        let (lang, conf, speakers, sconf): (Option<String>, Option<f64>, Option<i64>, Option<f64>) =
+            media
+                .query_row(
+                    "SELECT language, language_confidence, speaker_count, speaker_confidence FROM media WHERE id = 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .unwrap();
+        assert!(lang.is_none() && conf.is_none() && speakers.is_none() && sconf.is_none());
+        let got = write_judgement(&media, 1, &j, false).unwrap();
+        assert!(got.contains("wrote language ja"), "{got}");
+        let (lang, conf, speakers, sconf): (String, f64, i64, f64) = media
+            .query_row(
+                "SELECT language, language_confidence, speaker_count, speaker_confidence FROM media WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!((lang, speakers), ("ja".into(), 2));
+        assert!((conf - 0.9).abs() < 1e-9 && (sconf - 0.8).abs() < 1e-9);
+        // A second write is fine (latest judgement wins).
+        let again = write_judgement(
+            &media,
+            1,
+            &Judgement {
+                language: "en".into(),
+                language_confidence: 0.7,
+                speaker_count: Some(1),
+                speaker_confidence: Some(0.6),
+            },
+            false,
+        )
+        .unwrap();
+        assert!(again.contains("language en"), "{again}");
+        assert!(write_judgement(&media, 99, &j, false)
+            .unwrap_err()
+            .contains("no media record"));
+        assert!(write_judgement(
+            &media,
+            1,
+            &Judgement {
+                language: "en".into(),
+                language_confidence: 1.5,
+                speaker_count: None,
+                speaker_confidence: None,
+            },
+            false,
+        )
+        .unwrap_err()
+        .contains("language_confidence"));
     }
 
     fn count(c: &Connection, sql: &str) -> i64 {

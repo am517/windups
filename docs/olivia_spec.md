@@ -1,5 +1,5 @@
 # Olivia — functional spec
-Olivia is the subtitle windup (name chosen 2026-11-27; not to be confused with Oliver, the matchmaker). Models, speaker labels, personality, trigger, and language are **DECIDED (2026-12-03)**; a lean crate skeleton exists.
+Olivia is the subtitle windup (name chosen 2026-11-27; not to be confused with Oliver, the matchmaker). Models, speaker labels, personality, trigger, language, and her role as the boss of subtitles are **DECIDED (2026-12-03)**; a lean crate skeleton exists.
 
 ## 1. Purpose
 - Makes timestamped subtitles for a video or recording that has none, using speech-to-text.
@@ -22,12 +22,17 @@ Olivia is the subtitle windup (name chosen 2026-11-27; not to be confused with O
 
 - **Trigger (DECIDED, 2026-12-03):** Olivia does not run on every new entry. Daniel calls her only
   when subtitles are missing: (a) when a video is added through Daniel and has no subtitles, or
-  (b) when Walter notices missing subtitles. Interpretation, pending the owner's confirmation:
-  to keep Walter's report-only role, Walter files a missing-subtitles finding and Daniel then
-  calls Olivia; Walter never calls her himself.
+  (b) when Walter notices missing subtitles. Walter files a missing-subtitles finding (report only)
+  and Daniel then calls Olivia; Walter never calls her himself.
 - **Language (DECIDED, 2026-12-03):** file clues first (the video's origin, its metadata, title,
   and so on), then auto-detection, which is the way for multilingual files.
+- **Boss of subtitles (DECIDED, 2026-12-03):** Olivia determines the language and the number of
+  speakers, and records her confidence for each. Daniel is the sole writer: Olivia returns
+  `language`, `language_confidence`, `speaker_count`, and `speaker_confidence`, and Daniel writes
+  them to the media record (`language` is the existing column; the other three are schema v13).
+  Confidence is a number from 0 to 1. `--dry-run` writes nothing.
 - **Resource courtesy:** she never slows the device to a crawl (base spec §5c).
 
 ## 3. Open questions
-Default models, speaker labels, personality (Perky), trigger, and language are decided (see §1–§2). Remaining: confirm the interpretation that Walter only files a missing-subtitles finding and Daniel then calls Olivia.
+Default models, speaker labels, personality (Perky), trigger, language, the Walter-to-Daniel call
+path, and Olivia's role as the boss of subtitles are decided (see §1–§2).

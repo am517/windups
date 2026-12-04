@@ -1,18 +1,25 @@
-//! Language: indicators first (origin, metadata, title), then auto-detection.
-//! The path is still PROPOSED in the spec; the functions here are the skeleton.
+//! Language: file clues first (origin, metadata, title), then auto-detection (DECIDED).
+//! Olivia also returns a confidence from 0 to 1 for the language she chose.
 
 /// A language code or the word `auto`.
 pub fn choose(indicators: &[&str], fallback: &str) -> String {
+    determine(indicators, fallback).0
+}
+
+/// Language code and confidence (0 to 1). A file clue is 0.9; auto-detect (no clue yet) is 0.0
+/// until a model run fills it in.
+pub fn determine(indicators: &[&str], fallback: &str) -> (String, f64) {
     for raw in indicators {
         if let Some(code) = from_indicator(raw) {
-            return code;
+            return (code, 0.9);
         }
     }
-    if fallback.is_empty() {
+    let language = if fallback.is_empty() {
         "auto".into()
     } else {
         fallback.to_string()
-    }
+    };
+    (language, 0.0)
 }
 
 fn from_indicator(raw: &str) -> Option<String> {
@@ -73,5 +80,7 @@ mod tests {
         assert_eq!(choose(&["en"], "auto"), "en");
         assert_eq!(choose(&["a personal video from 2024"], "auto"), "auto");
         assert_eq!(choose(&[], "auto"), "auto");
+        assert_eq!(determine(&["ja"], "auto"), ("ja".into(), 0.9));
+        assert_eq!(determine(&[], "auto"), ("auto".into(), 0.0));
     }
 }

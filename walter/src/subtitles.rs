@@ -1,6 +1,5 @@
 //! Walter notices videos with no subtitles and files a finding only. He never calls Olivia.
-//! Interpretation, pending the owner's confirmation: Daniel takes the finding and calls her.
-//! `--dry-run` prints what he would add and writes nothing.
+//! Daniel takes the finding and calls her. `--dry-run` prints what he would add and writes nothing.
 use crate::links::{Finding, Paths};
 use daniel::subtitles as dan;
 use daniel::tasks::{self, NewTask};

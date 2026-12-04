@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/010_media_people.sql"),
     include_str!("../schema/011_vector_confidence.sql"),
     include_str!("../schema/012_sensitivity.sql"),
+    include_str!("../schema/013_subtitle_judgement.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with
@@ -85,6 +86,21 @@ mod tests {
             .query_row("SELECT count(*) FROM unresolved_reasons", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 6);
+        for col in [
+            "language",
+            "language_confidence",
+            "speaker_count",
+            "speaker_confidence",
+        ] {
+            let found: i64 = c
+                .query_row(
+                    "SELECT count(*) FROM pragma_table_info('media') WHERE name = ?1",
+                    [col],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(found, 1, "missing column {col}");
+        }
     }
     #[test]
     fn v1_database_upgrades() {
