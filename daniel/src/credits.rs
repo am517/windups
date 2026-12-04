@@ -11,11 +11,17 @@ fn err(e: rusqlite::Error) -> String {
 /// `character`, in billing order `ord`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Credit {
+    /// The media work.
     pub media_id: i64,
+    /// The person in the people catalog.
     pub person_id: i64,
+    /// The role (director, actor, …).
     pub role: String,
+    /// The character name, when the role is a performance.
     pub character: String,
+    /// Billing order, when known.
     pub ord: Option<i64>,
+    /// Which source provided this credit.
     pub source: String,
 }
 

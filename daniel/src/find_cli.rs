@@ -5,16 +5,23 @@ use crate::find::{self, Hit, Skipped};
 use std::fmt::Write;
 use std::path::PathBuf;
 
+/// Usage line for `daniel find`.
 pub fn usage() -> &'static str {
     "usage: daniel find [--catalog NAME]... [--limit N] [--db PATH] [--as NAME] [-j] [--dry-run] WORDS..."
 }
 
 #[derive(Debug, PartialEq)]
+/// A parsed `daniel find` request.
 pub struct Request {
+    /// Catalogs to search.
     pub catalogs: Vec<Catalog>,
+    /// Hits shown at most.
     pub limit: usize,
+    /// Path of media.db, when given.
     pub media_db: String,
+    /// Print JSON instead of text.
     pub json: bool,
+    /// The search words.
     pub words: String,
     /// Windup whose clearance is applied; empty = the owner (sees every level).
     pub as_windup: String,
@@ -128,6 +135,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     })
 }
 
+/// A human-readable report of the search.
 pub fn human(r: &Request, hits: &[Hit], skipped: &[Skipped]) -> String {
     let names: Vec<&str> = r.catalogs.iter().map(|c| c.name()).collect();
     let mut out = String::new();
@@ -164,6 +172,7 @@ pub fn human(r: &Request, hits: &[Hit], skipped: &[Skipped]) -> String {
     out
 }
 
+/// A JSON report of the search.
 pub fn json(r: &Request, hits: &[Hit], skipped: &[Skipped]) -> String {
     let candidates: Vec<serde_json::Value> = hits
         .iter()

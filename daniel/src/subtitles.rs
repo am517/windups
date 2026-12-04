@@ -13,6 +13,7 @@ pub fn is_video(kind: &str) -> bool {
     )
 }
 
+/// Whether this media row already has a subtitle or transcript extract.
 pub fn has_subtitles(c: &Connection, media_id: i64) -> Result<bool, String> {
     let n: i64 = c
         .query_row(
@@ -162,9 +163,13 @@ pub fn take_findings(
 /// Fields Olivia returns; Daniel is the sole writer of them on the media record.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Judgement {
+    /// Language Olivia determined, or `auto`.
     pub language: String,
+    /// Confidence for the language, from 0 to 1.
     pub language_confidence: f64,
+    /// Speaker count, when a model run filled it in.
     pub speaker_count: Option<i64>,
+    /// Confidence for the speaker count, from 0 to 1.
     pub speaker_confidence: Option<f64>,
 }
 
@@ -244,6 +249,7 @@ pub fn usage() -> &'static str {
     "usage: daniel take-subtitles [--db PATH] [--dry-run]"
 }
 
+/// Run `daniel take-subtitles`: take Walter's findings and call Olivia.
 pub fn run(args: &[String]) -> Result<String, String> {
     let mut db = String::new();
     let mut dry_run = false;
@@ -303,6 +309,7 @@ pub fn record_usage() -> &'static str {
     "usage: daniel record-subtitles [--db PATH] --id N --language LANG --language-confidence F [--speaker-count N] [--speaker-confidence F] [--dry-run]"
 }
 
+/// Run `daniel record-subtitles`: write Olivia's judgement onto a media record.
 pub fn run_record(args: &[String]) -> Result<String, String> {
     let mut db = String::new();
     let mut dry_run = false;

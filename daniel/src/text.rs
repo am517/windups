@@ -5,22 +5,33 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 /// Derived text of one record (subtitles, OCR, page text, ...).
 pub struct Extract<'a> {
+    /// The catalog record this extract belongs to.
     pub record_id: i64,
+    /// Hash of the source file, when known.
     pub file_hash: Option<&'a str>,
+    /// How the text was obtained (`subtitle`, `ocr`, …).
     pub method: &'a str,
+    /// Language of the extract, when known.
     pub language: Option<&'a str>,
     /// ok | held_needs_ocr | garbled | empty
     pub quality: &'a str,
+    /// Who made the extract.
     pub made_by: &'a str,
 }
 
 /// A searchable span of an extract. `level`: 1 overview, 2 structure, 3 passage.
 pub struct Chunk<'a> {
+    /// The extract this chunk was cut from.
     pub extract_id: i64,
+    /// A parent chunk, when this one is nested.
     pub parent_id: Option<i64>,
+    /// 1 overview, 2 structure, 3 passage.
     pub level: u8,
+    /// A locator in the source, when one is known.
     pub locator: Option<&'a str>,
+    /// Language of this chunk, when it differs or is known.
     pub language: Option<&'a str>,
+    /// The chunk text.
     pub text: &'a str,
 }
 
@@ -38,6 +49,7 @@ fn allowed(catalog: Catalog, records: &RecordsCfg) -> Result<(), String> {
     Ok(())
 }
 
+/// Store an extract and return its id. Personal records are refused until ingest is on.
 pub fn add_extract(
     c: &Connection,
     catalog: Catalog,

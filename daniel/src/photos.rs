@@ -7,17 +7,21 @@ fn err(e: rusqlite::Error) -> String {
 }
 
 #[derive(Debug, Default, Clone)]
+/// A photo or video item to store.
 pub struct Item<'a> {
-    /// photo | video
+    /// `photo` or `video`.
     pub kind: &'a str,
+    /// When it was taken, when known.
     pub taken_at: Option<&'a str>,
     /// (latitude, longitude), WGS84.
     pub point: Option<(f64, f64)>,
     /// maps_features.id of its place (another catalog).
     pub place_feature_id: Option<i64>,
+    /// A title, when there is one.
     pub title: Option<&'a str>,
 }
 
+/// Insert a photo or video item and return its id.
 pub fn add_item(c: &Connection, it: &Item) -> Result<i64, String> {
     if !matches!(it.kind, "photo" | "video") {
         return Err(format!("unknown_kind: {} (use photo or video)", it.kind));
@@ -101,9 +105,13 @@ pub fn coord(text: &str) -> Option<f64> {
 /// The file Jack (or Larry) is handing over with an item.
 #[derive(Debug, Default, Clone)]
 pub struct FileSpec<'a> {
+    /// Path of the file on disk.
     pub path: &'a str,
+    /// Larry's hash, when it is already known.
     pub hash: Option<&'a str>,
+    /// File size in bytes, when known.
     pub size: Option<i64>,
+    /// Modification time, when known.
     pub mtime: Option<&'a str>,
 }
 

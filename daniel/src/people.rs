@@ -73,11 +73,15 @@ pub fn propose_same(
 }
 
 #[derive(Debug, PartialEq, Eq)]
+/// Result of adding a known external id to a person.
 pub enum IdOutcome {
+    /// The id was recorded on this entity.
     Added,
+    /// This entity already had that id.
     AlreadyThere,
     /// The id already belongs to another entity: a proposal was opened, nothing merged.
     Proposed {
+        /// The other entity that already holds the id.
         other: i64,
     },
 }

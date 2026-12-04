@@ -4,16 +4,27 @@ use std::path::Path;
 
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
+/// Daniel's settings: shipped defaults overlaid by the user's file.
 pub struct Config {
+    /// When and how Daniel calls Walter.
     pub walter: WalterCfg,
+    /// How much each kind of change counts toward an alert.
     pub importance: Importance,
+    /// The `daniel serve` socket and frame size.
     pub serve: ServeCfg,
+    /// Paths of the purpose catalogs.
     pub catalogs: CatalogsCfg,
+    /// Whether personal records may be ingested yet.
     pub records: RecordsCfg,
+    /// Mention storage and extractor limits.
     pub mentions: MentionsCfg,
+    /// Defaults for `daniel find`.
     pub find: FindCfg,
+    /// Defaults for `daniel connected`.
     pub connected: ConnectedCfg,
+    /// Where the tasks database lives.
     pub tasks: TasksCfg,
+    /// Sensitivity levels and each windup's clearance.
     pub sensitivity: SensitivityCfg,
 }
 
@@ -21,8 +32,11 @@ pub struct Config {
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
 pub struct ConnectedCfg {
+    /// How many hops to walk.
     pub depth: u32,
+    /// Mentions shown at most.
     pub limit: usize,
+    /// Catalogs whose mentions count; empty = the defaults.
     pub catalogs: Vec<String>,
 }
 
@@ -30,7 +44,9 @@ pub struct ConnectedCfg {
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
 pub struct FindCfg {
+    /// Candidates shown at most.
     pub limit: usize,
+    /// Catalogs searched when none is named.
     pub catalogs: Vec<String>,
 }
 
@@ -39,8 +55,11 @@ pub struct FindCfg {
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
 pub struct MentionsCfg {
+    /// Mentions below this confidence are stored for review.
     pub review_below: f64,
+    /// Known entities told to the extractor, at most.
     pub known_limit: usize,
+    /// Words used to look up known entities, at most.
     pub max_query_words: usize,
 }
 
@@ -48,9 +67,13 @@ pub struct MentionsCfg {
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
 pub struct CatalogsCfg {
+    /// Path of the people catalog; empty = `people.db` in Daniel's folder.
     pub people: String,
+    /// Path of the records catalog; empty = `records.db`.
     pub records: String,
+    /// Path of the maps catalog; empty = `maps.db`.
     pub maps: String,
+    /// Path of the photos catalog; empty = `photos.db`.
     pub photos: String,
 }
 
@@ -58,6 +81,7 @@ pub struct CatalogsCfg {
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
 pub struct RecordsCfg {
+    /// Whether personal records may be ingested. Stays false until Daniel is final.
     pub ingest: bool,
 }
 
@@ -65,6 +89,7 @@ pub struct RecordsCfg {
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
 pub struct TasksCfg {
+    /// Path of the tasks database; empty = `tasks.db` in Daniel's folder.
     pub path: String,
 }
 
@@ -73,8 +98,11 @@ pub struct TasksCfg {
 #[derive(Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct SensitivityCfg {
+    /// When false, sensitivity is not enforced.
     pub enabled: bool,
+    /// Level used when a record has none assigned.
     pub default_level: String,
+    /// Each windup's clearance, by name.
     pub clearances: std::collections::BTreeMap<String, String>,
 }
 
@@ -93,32 +121,46 @@ impl Default for SensitivityCfg {
 
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
+/// The Unix socket `daniel serve` listens on, and the largest accepted frame.
 pub struct ServeCfg {
+    /// Socket path; empty = Daniel's default socket.
     pub socket: String,
+    /// Largest accepted frame, in bytes.
     pub max_frame_bytes: usize,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
+/// How much each kind of stored change counts toward alerting Walter.
 pub struct Importance {
+    /// Weight of a new entry.
     pub new_entry: u32,
+    /// Weight of a stage or lifecycle change.
     pub stage_change: u32,
+    /// Weight of an update to an existing entry.
     pub update: u32,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
+/// When Daniel calls Walter, and the command he runs.
 pub struct WalterCfg {
+    /// When false, Daniel does not call Walter.
     pub enabled: bool,
+    /// The command used to start Walter's patrol.
     pub command: Vec<String>,
+    /// Call Walter after this many counted changes.
     pub max_changes: u32,
+    /// Call Walter when accumulated importance reaches this.
     pub importance: u32,
+    /// Call Walter after this many hours even if the other thresholds are not met.
     pub max_hours: f64,
 }
 
 const DEFAULTS: &str = include_str!("../config/daniel.toml");
 
 impl Config {
+    /// Shipped defaults, overlaid by `user` when that file can be read.
     pub fn load(user: Option<&Path>) -> Result<Self, String> {
         let mut v: toml::Table = toml::from_str(DEFAULTS).map_err(|e| e.to_string())?;
         if let Some(t) = user.and_then(|p| std::fs::read_to_string(p).ok()) {

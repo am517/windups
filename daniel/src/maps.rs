@@ -30,20 +30,31 @@ pub fn layer(
 }
 
 #[derive(Debug, Default, Clone)]
+/// A map feature to store or update.
 pub struct Feature<'a> {
+    /// The layer this feature belongs to.
     pub layer_id: i64,
+    /// A parent feature, when this one is nested.
     pub parent_id: Option<i64>,
+    /// The feature kind (city, river, …), when known.
     pub kind: Option<&'a str>,
     /// (latitude, longitude), WGS84.
     pub point: Option<(f64, f64)>,
     /// A GeoJSON geometry object, when more than a point.
     pub geometry: Option<&'a str>,
+    /// The primary label.
     pub label: &'a str,
+    /// An alternate label, when there is one.
     pub label_alt: Option<&'a str>,
+    /// Language of the alternate label.
     pub label_alt_language: Option<&'a str>,
+    /// Which source provided this feature.
     pub source: Option<&'a str>,
+    /// A stable identifier from the source, used to re-import without duplicating.
     pub uid: Option<&'a str>,
+    /// Whether the location has been verified.
     pub verified: bool,
+    /// The matching place entity in the people catalog, when known.
     pub place_entity_id: Option<i64>,
 }
 

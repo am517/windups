@@ -1,3 +1,4 @@
+#![warn(missing_docs)]
 //! Daniel, the database windup. Takes one entry per file (`windups::handoff::Handoff`), asks Larry
 //! for the file's hash and fingerprint and Ruth for the work reference, stores it all, then tells
 //! Walter. Windups hand entries to Daniel; only Daniel writes them.
@@ -28,11 +29,16 @@ pub mod walter;
 pub use store::{HandoffJson, StoreCfg};
 use windups::handoff::{Daniel, Handoff};
 
+/// Daniel's profile (`PROFILE.toml`).
 pub const PROFILE: &str = include_str!("../PROFILE.toml");
 
+/// Daniel's store, Larry config and his own config, used when receiving a handoff.
 pub struct Store<'a> {
+    /// Where media records are written.
     pub store: &'a StoreCfg,
+    /// Larry's hashing settings, used when a file is stored.
     pub larry: larry::Config,
+    /// Daniel's own settings.
     pub config: config::Config,
 }
 

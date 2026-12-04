@@ -8,13 +8,18 @@ use std::fmt;
 use std::str::FromStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// How sensitive a record is, and how much clearance a windup needs to read it.
 pub enum Level {
+    /// Anyone may read it.
     Public,
+    /// Ordinary private material; the default.
     Private,
+    /// The most restricted level.
     Secret,
 }
 
 impl Level {
+    /// The stored text: `public`, `private` or `secret`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Public => "public",
@@ -132,6 +137,7 @@ pub fn suggest(
     Ok(())
 }
 
+/// Suggested levels for a record, as `(level, suggested_by)` pairs.
 pub fn suggested(c: &Connection, id: i64) -> Result<Vec<(String, String)>, String> {
     let mut st = c
         .prepare(
@@ -148,6 +154,7 @@ pub fn suggested(c: &Connection, id: i64) -> Result<Vec<(String, String)>, Strin
         .map_err(|e| e.to_string())
 }
 
+/// Whether a search hit is within `clearance`.
 pub fn keep_hit(
     c: &Connection,
     catalog: Catalog,
@@ -160,6 +167,7 @@ pub fn keep_hit(
         .unwrap_or(true)
 }
 
+/// Drop hits that are above `clearance`.
 pub fn retain_hits(
     c: &Connection,
     catalog: Catalog,
@@ -170,6 +178,7 @@ pub fn retain_hits(
     hits.retain(|h| keep_hit(c, catalog, h, clearance, default));
 }
 
+/// Whether a people-catalog entity is within `clearance`.
 pub fn keep_entity(c: &Connection, id: i64, clearance: Level, default: Level) -> bool {
     clearance.permits(of_record(c, Catalog::People, id, default))
 }
@@ -192,6 +201,7 @@ pub fn column_present(c: &Connection, catalog: Catalog) -> bool {
     .is_some()
 }
 
+/// Drop connected entities and mentions the named windup may not read.
 pub fn filter_connected(
     people: &Connection,
     outcome: crate::connected_cli::Outcome,

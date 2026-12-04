@@ -32,13 +32,21 @@ pub fn open(path: &Path) -> Result<Connection, String> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// A task Daniel records as pending for another windup.
 pub struct NewTask<'a> {
+    /// What kind of work this is (`subtitles`, …).
     pub kind: &'a str,
+    /// Who should do it.
     pub assigned_to: &'a str,
+    /// The action they should take.
     pub action: &'a str,
+    /// The catalog the work is about, when there is one.
     pub catalog: Option<&'a str>,
+    /// The record the work is about, when there is one.
     pub record_id: Option<i64>,
+    /// When true, the assignee should not write anything.
     pub dry_run: bool,
+    /// Who queued the task.
     pub source: &'a str,
 }
 
@@ -135,6 +143,7 @@ pub fn queue_regeneration(
     )
 }
 
+/// The stored status of a task (`pending`, `done`, …).
 pub fn status(c: &Connection, id: i64) -> Result<String, String> {
     c.query_row("SELECT status FROM tasks WHERE id = ?1", [id], |r| r.get(0))
         .optional()

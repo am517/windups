@@ -6,7 +6,9 @@ use serde::Serialize;
 use std::path::Path;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
+/// One word-search hit.
 pub struct Hit {
+    /// Which catalog the hit is in.
     pub catalog: &'static str,
     /// chunk | text | name | place
     pub kind: &'static str,
@@ -14,13 +16,18 @@ pub struct Hit {
     pub id: i64,
     /// The catalog record it belongs to (media.id, records_items.id, ...), when there is one.
     pub record_id: Option<i64>,
+    /// A locator in the source, when one is known.
     pub locator: Option<String>,
+    /// A short excerpt of the matching text.
     pub text: String,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
+/// A catalog that was not searched, and why.
 pub struct Skipped {
+    /// Which catalog was skipped.
     pub catalog: &'static str,
+    /// Why it was skipped (missing file, no text layer, …).
     pub reason: String,
 }
 

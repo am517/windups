@@ -6,6 +6,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use windups::handoff::{Daniel, Handoff};
 
+/// Usage for ingest, accept, find, connected, serve and subtitle commands.
 pub fn usage() -> &'static str {
     "usage: daniel ingest [--db PATH] [--dry-run] <file.json ... | ->\n       daniel accept  [--db PATH] [--dry-run] <file.json ... | ->\n       daniel find    [--catalog NAME]... [--limit N] [--db PATH] [-j] [--dry-run] WORDS...\n       daniel connected [--id N] [--depth N] [--catalog NAME]... [--limit N] [-j] [--dry-run] NAME\n       daniel serve   [--socket PATH] [--db PATH]\n       daniel take-subtitles [--db PATH] [--dry-run]\n       daniel record-subtitles [--db PATH] --id N --language LANG --language-confidence F [--speaker-count N] [--speaker-confidence F] [--dry-run]\n       daniel -h [-j]"
 }

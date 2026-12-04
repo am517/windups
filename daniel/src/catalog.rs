@@ -4,11 +4,17 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One of Daniel's purpose catalogs.
 pub enum Catalog {
+    /// The shared media catalog (`media.db`).
     Media,
+    /// People, aliases and relationships.
     People,
+    /// Personal and other records.
     Records,
+    /// Places and map features.
     Maps,
+    /// Photographs and their files.
     Photos,
 }
 
@@ -25,6 +31,7 @@ const PHOTOS_3: &str = include_str!("../schema/photos_003.sql");
 const MAPS_2: &str = include_str!("../schema/maps_002.sql");
 
 impl Catalog {
+    /// Every purpose catalog, in a fixed order.
     pub const ALL: [Catalog; 5] = [
         Catalog::Media,
         Catalog::People,
@@ -33,6 +40,7 @@ impl Catalog {
         Catalog::Photos,
     ];
 
+    /// The catalog's short name (`media`, `people`, …).
     pub fn name(self) -> &'static str {
         match self {
             Catalog::Media => "media",
@@ -43,6 +51,7 @@ impl Catalog {
         }
     }
 
+    /// Parse a catalog from its short name.
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.name() == name)
     }
@@ -76,6 +85,7 @@ impl Catalog {
         }
     }
 
+    /// The latest schema version this catalog should be at.
     pub fn latest(self) -> i64 {
         match self {
             Catalog::Media => windups::db::latest_version(),

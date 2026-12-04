@@ -10,18 +10,26 @@ use windups::handoff::Fields as Meta;
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum HandoffJson {
+    /// Write a JSON sidecar when the database is disabled or cannot be opened.
     #[default]
     Auto,
+    /// Always write a JSON sidecar as well as storing in the database.
     Always,
+    /// Never write a JSON sidecar.
     Off,
 }
 
+/// Where media records are stored, and how a failed open is handled.
 #[derive(Deserialize, Debug, Default, Clone)]
 #[serde(default)]
 pub struct StoreCfg {
+    /// When false, records are not written to a database.
     pub enabled: bool,
+    /// Path of media.db; empty = the shared default.
     pub database: String,
+    /// Suffix of the fallback handoff JSON (`<file><suffix>`).
     pub fallback_suffix: String,
+    /// Seconds to wait when the database is busy.
     pub busy_timeout_secs: u64,
     /// Jack only: `auto` writes `<file>.jack.json` when the DB is disabled or unavailable;
     /// `always` also writes it when handing over in-process; `off` never writes it.
@@ -147,6 +155,7 @@ fn online_extras(tx: &Transaction, id: i64, meta: &Meta) -> rusqlite::Result<()>
     Ok(())
 }
 
+/// Path of media.db: `cfg.database`, or the shared default when that is empty.
 pub fn db_path(cfg: &StoreCfg) -> Result<PathBuf, String> {
     if cfg.database.is_empty() {
         Ok(windups::Settings::load()?.database_path())

@@ -48,11 +48,14 @@ pub fn not_embedded(
 /// which must be queued for regeneration (coding_guidelines §1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Confidence {
+    /// A full-quality vector.
     High,
+    /// A stand-in that should be regenerated.
     Low,
 }
 
 impl Confidence {
+    /// The stored text: `high` or `low`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::High => "high",

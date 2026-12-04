@@ -6,28 +6,43 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
+/// A person, place or idea in the people catalog.
 pub struct Entity {
+    /// The entity's id.
     pub id: i64,
+    /// The entity kind (person, place, idea, …).
     pub kind: String,
+    /// The canonical name.
     pub name: String,
 }
 
 /// An entity reached from the start: how many hops away and by which relationship.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Linked {
+    /// The reached entity.
     pub entity: Entity,
+    /// How many hops from the start.
     pub hops: i64,
+    /// The relationship used on the last hop.
     pub rel: String,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
+/// A mention of an entity in a catalog record.
 pub struct Mention {
+    /// Which catalog the mention is in.
     pub catalog: String,
+    /// The record that contains the mention.
     pub record_id: i64,
+    /// The text chunk, when the mention is tied to one.
     pub chunk_id: Option<i64>,
+    /// A locator in the source, when one is known.
     pub locator: Option<String>,
+    /// The surface form as it appeared.
     pub surface: String,
+    /// The entity this mention refers to.
     pub entity_id: i64,
+    /// True when the mention is stored for review.
     pub needs_review: bool,
 }
 

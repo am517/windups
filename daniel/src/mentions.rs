@@ -7,8 +7,11 @@ use std::collections::BTreeSet;
 use windups::mentions::{ChunkInput, ExtractorInfo, FoundMention, KnownEntity, Quality, Target};
 
 #[derive(Debug, PartialEq, Eq)]
+/// How many mentions were written, and how many were already present.
 pub struct Stored {
+    /// New mention rows written.
     pub written: usize,
+    /// Mentions that were already stored.
     pub already: usize,
 }
 

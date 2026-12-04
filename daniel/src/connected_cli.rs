@@ -4,18 +4,27 @@ use crate::config::{Config, ConnectedCfg};
 use crate::connected::{self, Entity, Linked, Mention};
 use std::fmt::Write;
 
+/// Usage line for `daniel connected`.
 pub fn usage() -> &'static str {
     "usage: daniel connected [--id N] [--depth N] [--catalog NAME]... [--limit N] [--as NAME] [-j] [--dry-run] NAME"
 }
 
 #[derive(Debug, PartialEq)]
+/// A parsed `daniel connected` request.
 pub struct Request {
+    /// Look up this entity id, when given.
     pub id: Option<i64>,
+    /// Look up this name, when no id is given.
     pub name: String,
+    /// How many hops to walk.
     pub depth: u32,
+    /// Catalogs whose mentions are included.
     pub catalogs: Vec<Catalog>,
+    /// Mentions shown at most.
     pub limit: usize,
+    /// Print JSON instead of text.
     pub json: bool,
+    /// Windup whose clearance is applied; empty = the owner.
     pub as_windup: String,
 }
 
@@ -85,16 +94,22 @@ pub fn parse(args: &[String], cfg: &ConnectedCfg) -> Result<Request, String> {
 /// What the lookup came to.
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
+    /// No entity matches the id or name.
     NotFound,
     /// Several entities have that name: the person picks one with --id.
     Several(Vec<Entity>),
+    /// One entity, its neighbors, and mentions of it.
     Found {
+        /// The starting entity.
         entity: Entity,
+        /// Entities reached within the requested depth.
         linked: Vec<Linked>,
+        /// Mentions of the starting entity.
         mentions: Vec<Mention>,
     },
 }
 
+/// Resolve the request against the people catalog and gather neighbors and mentions.
 pub fn look_up(people: &rusqlite::Connection, r: &Request) -> Result<Outcome, String> {
     let start = match r.id {
         Some(id) => match connected::entity(people, id)? {
@@ -119,6 +134,7 @@ pub fn look_up(people: &rusqlite::Connection, r: &Request) -> Result<Outcome, St
     })
 }
 
+/// Run `daniel connected` and return the report text.
 pub fn run(args: &[String]) -> Result<String, String> {
     let cfg = Config::load(Some(&windups::paths::windup_config("daniel")))?;
     let r = parse(args, &cfg.connected)?;
@@ -137,6 +153,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     Ok(if r.json { json(&o) } else { human(&r, &o) })
 }
 
+/// A human-readable report of the lookup.
 pub fn human(r: &Request, o: &Outcome) -> String {
     let who = r.id.map_or(format!("\"{}\"", r.name), |i| format!("#{i}"));
     let mut out = String::new();
@@ -199,6 +216,7 @@ pub fn human(r: &Request, o: &Outcome) -> String {
     out
 }
 
+/// A JSON report of the lookup.
 pub fn json(o: &Outcome) -> String {
     let v = match o {
         Outcome::NotFound => serde_json::json!({"v": 1, "ok": false, "reason": "not_found"}),

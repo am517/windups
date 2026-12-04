@@ -5,13 +5,18 @@ use crate::config::{Config, Importance};
 use rusqlite::{Connection, OptionalExtension};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+/// A change Daniel counts toward alerting Walter.
 pub enum Change {
+    /// A new media entry was stored.
     NewEntry,
+    /// An entry's lifecycle or stage changed.
     StageChange,
+    /// An existing entry was updated.
     Update,
 }
 
 impl Change {
+    /// How much this change counts toward Walter's alert threshold.
     pub fn weight(self, w: &Importance) -> u32 {
         match self {
             Change::NewEntry => w.new_entry,
