@@ -16,7 +16,7 @@ test = "daniel/src/serve.rs::socket_round_trip_and_an_idempotent_resend"
 
 [[success_checks]]
 check = "every handoff is stored in media.db; a missing database is an error (the sender keeps the record unsynced in its own DB and retries)"
-test = "daniel/src/store.rs::save_errors_when_database_unavailable"
+test = "daniel/src/store/tests.rs::save_errors_when_database_unavailable"
 
 [[success_checks]]
 check = "a versioned handoff JSON is ingested into media.db without duplicating rows"
@@ -24,7 +24,7 @@ test = "daniel/tests/ingest.rs::ingest_fixture_then_again_does_not_duplicate"
 
 [[success_checks]]
 check = "re-storing the same file updates its entry; ids never change or get reused"
-test = "daniel/src/store.rs::records_chosen_candidates_texts_art_genres_ids_and_rerun_updates"
+test = "daniel/src/store/tests.rs::records_chosen_candidates_texts_art_genres_ids_and_rerun_updates"
 
 [[success_checks]]
 check = "nothing is merged automatically; fingerprint hints only open proposals"
