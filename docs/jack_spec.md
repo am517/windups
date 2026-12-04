@@ -66,6 +66,14 @@ Jack is the metadata windup.
 - **PROPOSED (2026-11-27), mention flow:** Daniel sends Jack a mention; Jack only fetches metadata (for papers, references resolved by DOI first) and returns the results to Daniel. He neither knows nor cares whether the item is owned. Daniel then activates the other windups. See daniel_spec §8a.
 - **PROPOSED (2026-11-27, agreed):** Jack also reads photo EXIF and other in-file metadata (for Daniel's photos catalog); Lauren only writes it.
 - When Jack chooses a match himself, a person on a terminal is asked "Would you like to see the candidates I chose from (y/n)?". On yes, the list is labelled `Sources agree; showing for review`, with the agreeing sources marked `*`. Nothing is picked there. `--dry-run` does not change this, apart from writing nothing.
+- **DECIDED (2026-12-03, redesign):** One combined candidate list. Each source gives one full page; `[candidates] per_source` is unlimited by default (0). Merge by shared ids in rounds: IMDb first, then any newly linked ids (tmdb, thetvdb, wikidata, ...), until a fixed point. Never merge on contradicting ids. Score merged entries against the filename, best first. Exactly one entry above `[candidates] confident_above` (default 0.90): Jack says he is more confident and still asks. A choice never goes against the filename. Asking stays the default; leave Sampy for later (not built). Earliest year when ids agree; other years are notes. Format:
+  ```
+  1. Name (years) - score
+      1. ids: imdb ..., tmdb ..., thetvdb ..., wikidata ...
+      2. director: ...
+      3. description: ...
+  ```
+  The pick prompt picks merged-entry numbers. The post-pick review shows only the picked entry. Wikidata: labels and descriptions in the user's language with English fallback; year is the earliest P577; director from P57 labels; TheTVDB movie id P12196.
 - **DECIDED (2026-12-03):** The candidate list has a blank line between service groups and between entries. The disagree prompt accepts numbers separated by spaces, commas, or both. `[candidates] per_source` (default 5; `--limit N` for one run) is how many title-search hits each source keeps, including TheTVDB, OMDb and Wikidata.
 - **DECIDED (2026-12-03):** After a user pick, a review list (if shown) includes only the picked or agreeing candidates, labelled `Your picks and agreeing sources; showing for review`, with picked rows marked `* user pick` and scored 1.00. A user pick plus agreeing ids beats embedded year and date. There is one clear result per file (no leftover "needs attention" from the pre-pick disagreement).
 - **DECIDED (2026-12-03):** If sources disagree on year but the IDs agree (clearly the same work), Jack always keeps the earliest year. Other years are notes, for example `note: also listed as 2018 (omdb), likely a different country or release format`, not conflicts, and he never prompts for a year-only disagreement. Real disagreements on non-year fields, and ID disagreements, are still shown as `disagreements: …`.
@@ -94,7 +102,7 @@ Global flags and commands are in [windups_base_spec.md](windups_base_spec.md); t
 | `--x` ID\|URL | X (twitter) post: media downloaded from X is identified by its post id. Mostly social media, but keep it. Accepts a bare status id or any `x.com`/`twitter.com/<user or i>/status/<id>` link |
 | `--name`, `--year`, `--type tv\|movie\|auto`, `--tv`, `--movie` | Search filters |
 | `--pick "N ..."` | Candidate picks by list number, at most one per source; no prompt (see §3) |
-| `--limit N` | Search-list hits kept per source for this run (default `[candidates] per_source`, 5) |
+| `--limit N` | Search-list hits kept per source for this run (default `[candidates] per_source`, 0 = one full page) |
 | `--providers a,b,c` | Source order |
 | `--tmdb-key` (alias `--tmdb-token`), `--tvdb-key`, `--tvdb-pin`, `--omdb-key` VALUE | Set keys (value required; several per command; per-key report). `--tmdb-key` takes either TMDB credential (v3 key or read token) |
 | `-p, --print` | Show the results (merged facts). Without it Jack still always says what he did (a status), but not the results |

@@ -79,11 +79,11 @@ pub(crate) struct Cli {
     /// Same as --type movie
     #[arg(long)]
     pub(crate) movie: bool,
-    /// Candidate picks, as numbered in the list Jack shows: at most one per source,
+    /// Candidate picks, as merged-entry numbers in the combined list Jack shows,
     /// separated by spaces, commas, or both (e.g. `--pick "1 6"` or `--pick 5,23`; `--pick 0` picks none). No prompt is shown.
     #[arg(long, value_name = "NUMBERS")]
     pub(crate) pick: Option<String>,
-    /// Search-list hits kept per source for this run (default `[candidates] per_source`, 5)
+    /// Search-list hits kept per source for this run (default `[candidates] per_source`, 0 = one full page)
     #[arg(long, value_name = "N")]
     pub(crate) limit: Option<usize>,
     /// Descend into subdirectories (default)

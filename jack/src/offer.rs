@@ -38,7 +38,7 @@ pub fn choose(
         eprintln!("{line}");
     }
     eprintln!(
-        "Sources disagree; pick a number (at most one per source; numbers separated by spaces, commas, or both; Enter for none{}):",
+        "Sources disagree; pick a number (numbers separated by spaces, commas, or both; Enter for none{}):",
         if more {
             "; \"more\" for more results"
         } else {
@@ -54,10 +54,6 @@ pub fn choose(
 /// After Jack chose a match himself: "see the candidates (y/n)?", then a view-only list
 /// labelled "Sources agree; showing for review." Chosen rows are marked `*`. Nothing is picked
 /// here. `--dry-run` uses the same prompts and only skips writing.
-pub fn show_chosen(lines: &[String], read: &mut dyn FnMut() -> String) -> bool {
-    show_chosen_labeled(lines, read, "Sources agree; showing for review.")
-}
-
 pub fn show_chosen_labeled(
     lines: &[String],
     read: &mut dyn FnMut() -> String,
@@ -122,8 +118,8 @@ mod tests {
 
     #[test]
     fn after_jack_chooses_the_list_is_shown_only_on_yes() {
-        assert!(!show_chosen(&["tmdb:".into()], &mut || "n".into()));
-        assert!(show_chosen(&["tmdb:".into()], &mut || "y".into()));
-        assert!(!show_chosen(&[], &mut || "y".into()));
+        assert!(!show_chosen_labeled(&["tmdb:".into()], &mut || "n".into(), "Sources agree; showing for review."));
+        assert!(show_chosen_labeled(&["tmdb:".into()], &mut || "y".into(), "Sources agree; showing for review."));
+        assert!(!show_chosen_labeled(&[], &mut || "y".into(), "Sources agree; showing for review."));
     }
 }

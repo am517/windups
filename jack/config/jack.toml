@@ -449,10 +449,13 @@ ask = true
 # Keep at most this many hits from each source's title search (TMDB, TheTVDB, OMDb, Wikidata,
 # and others). `--limit N` changes it for one run; "more" at the prompt searches again with
 # `more` extra per source. DECIDED (2026-12-03): default 5.
-per_source = 5
+# DECIDED (2026-12-03, redesign): 0 means no cap. Each source contributes one full page.
+per_source = 0
 more = 5
-# Left out of the list: Jack can't look these up by id yet, so a pick couldn't be fetched in full.
-unpickable = ["tvmaze", "itunes"]
+# Left out of the list. Empty: every source that returned a hit is shown (do not limit the sources).
+unpickable = []
+# Exactly one merged entry above this: Jack says he is more confident, and still asks.
+confident_above = 0.90
 
 [embedded]
 # Read the file's own metadata first; it is the truth for facts (not wording) and is kept as

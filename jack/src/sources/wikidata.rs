@@ -21,11 +21,12 @@ pub struct Wikidata<'a> {
 }
 
 /// Meta key -> Wikidata property, for string-valued ids.
-const IDS: [(&str, &str); 5] = [
+const IDS: [(&str, &str); 6] = [
     ("imdb_id", "P345"),
     ("tmdb_id", "P4947"),
     ("tmdb_series_id", "P4983"),
     ("thetvdb_series_id", "P4835"),
+    ("thetvdb_id", "P12196"),
     ("tvmaze_id", "P8600"),
 ];
 /// Meta key -> Wikidata property, for item-valued groupings.
@@ -60,14 +61,39 @@ fn lang_text(map: &Value, lang: &str, fallback: &str) -> Option<String> {
         })
 }
 
-fn year_from(e: &Value) -> Option<String> {
-    let t = e["claims"]["P577"][0]["mainsnak"]["datavalue"]["value"]["time"].as_str()?;
+fn year_of_time(t: &str) -> Option<String> {
     let d: String = t
         .chars()
         .skip_while(|c| !c.is_ascii_digit())
         .take(4)
         .collect();
-    if d.len() == 4 { Some(d) } else { None }
+    if d.len() == 4 && d != "0000" {
+        Some(d)
+    } else {
+        None
+    }
+}
+
+/// Earliest publication year (P577). Deprecated statements are ignored.
+fn year_from(e: &Value) -> Option<String> {
+    let mut years: Vec<String> = e["claims"]["P577"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["rank"].as_str() != Some("deprecated"))
+        .filter_map(|c| c["mainsnak"]["datavalue"]["value"]["time"].as_str())
+        .filter_map(year_of_time)
+        .collect();
+    years.sort();
+    years.into_iter().next()
+}
+
+fn entity_id(v: &Value) -> Option<String> {
+    s(&v["id"]).or_else(|| {
+        v["numeric-id"]
+            .as_u64()
+            .map(|n| format!("Q{n}"))
+    })
 }
 
 fn item_ids(e: &Value, p: &str) -> Vec<String> {
@@ -75,7 +101,8 @@ fn item_ids(e: &Value, p: &str) -> Vec<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|c| s(&c["mainsnak"]["datavalue"]["value"]["id"]))
+        .filter(|c| c["rank"].as_str() != Some("deprecated"))
+        .filter_map(|c| entity_id(&c["mainsnak"]["datavalue"]["value"]))
         .collect()
 }
 
@@ -100,18 +127,28 @@ impl Wikidata<'_> {
             Some(x) => ("P4983", x.to_string()),
             None => ("P4947", t.trim_start_matches("/movie/").to_string()),
         });
-        let key = q
-            .imdb
-            .clone()
-            .map(|i| ("P345", i))
-            .or(tmdb)
-            .or(q.thetvdb.clone().map(|t| ("P4835", t)));
-        let Some((p, v)) = key else { return Ok(None) };
-        let r = self.api(&format!(
-            "action=query&list=search&srlimit=1&srsearch={}",
-            enc(&format!("haswbstatement:{p}={v}"))
-        ))?;
-        Ok(s(&r["query"]["search"][0]["title"]))
+        let mut keys: Vec<(&str, String)> = Vec::new();
+        if let Some(i) = q.imdb.clone() {
+            keys.push(("P345", i));
+        }
+        if let Some((p, v)) = tmdb {
+            keys.push((p, v));
+        }
+        if let Some(t) = q.thetvdb.clone() {
+            // series id, then movie id
+            keys.push(("P4835", t.clone()));
+            keys.push(("P12196", t));
+        }
+        for (p, v) in keys {
+            let r = self.api(&format!(
+                "action=query&list=search&srlimit=1&srsearch={}",
+                enc(&format!("haswbstatement:{p}={v}"))
+            ))?;
+            if let Some(id) = s(&r["query"]["search"][0]["title"]) {
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
     }
 
     fn labels(&self, ids: &[String]) -> Result<Value, String> {
@@ -148,7 +185,7 @@ impl Provider for Wikidata<'_> {
         }
         let (lang, _) = langs(&self.cfg);
         let r = match self.api(&format!(
-            "action=wbsearchentities&search={}&language={}&uselang={}&type=item&limit=10",
+            "action=wbsearchentities&search={}&language={}&uselang={}&type=item&limit=50",
             enc(&q.title),
             enc(&lang),
             enc(&lang),
@@ -192,7 +229,7 @@ impl Wikidata<'_> {
         let title = title.replace(' ', "_");
         let site = format!("{}wiki", self.cfg.language);
         let r = self.api(&format!(
-            "action=wbgetentities&sites={site}&titles={}&props=claims%7Csitelinks%7Clabels&languages={}",
+            "action=wbgetentities&sites={site}&titles={}&props=claims%7Csitelinks%7Clabels%7Cdescriptions&languages={}&languagefallback=1",
             enc(&title),
             language_query(&self.cfg)
         ))?;
@@ -223,7 +260,11 @@ impl Wikidata<'_> {
         let mut m = Meta::new();
         let (lang, fallback) = langs(&self.cfg);
         m.insert("wikidata_id".into(), qid.to_string());
-        if let Some(title) = lang_text(&e["labels"], &lang, &fallback) {
+        let title = lang_text(&e["labels"], &lang, &fallback).or_else(|| {
+            s(&e["sitelinks"][format!("{lang}wiki")]["title"])
+                .or_else(|| s(&e["sitelinks"][format!("{fallback}wiki")]["title"]))
+        });
+        if let Some(title) = title {
             m.insert("title".into(), title);
         }
         if let Some(d) = lang_text(&e["descriptions"], &lang, &fallback) {
@@ -247,7 +288,7 @@ impl Wikidata<'_> {
         items.extend(directors.iter().cloned().map(|id| ("director".into(), id)));
         if !items.is_empty() {
             let ids: Vec<String> = items.iter().map(|x| x.1.clone()).collect();
-            let l = self.labels(&ids)?;
+            let l = self.labels(&ids).unwrap_or(Value::Null);
             let mut director_names: Vec<String> = Vec::new();
             for (k, id) in items {
                 let name = lang_text(&l["entities"][&id]["labels"], &lang, &fallback);
@@ -413,5 +454,50 @@ mod tests {
         assert_eq!(m["description"], "2017 documentary film");
         assert_eq!(m["imdb_id"], "tt6203570");
         assert_eq!(m["wikipedia_title"], "Mountain (2017 film)");
+    }
+
+    /// Recorded wbgetentities response for the 2017 film Mountain (Q48672740).
+    #[test]
+    fn recorded_wikidata_entity_gives_label_earliest_year_director_and_ids() {
+        let item: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/wikidata_Q48672740.json"))
+                .unwrap();
+        let labels: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/wikidata_Q22279616_labels.json"
+        ))
+        .unwrap();
+        let h = FakeHttp::new(vec![
+            (
+                "srsearch=haswbstatement%3AP345%3Dtt6203570",
+                json!({"query":{"search":[{"title":"Q48672740"}]}}),
+            ),
+            ("ids=Q48672740", item),
+            ("props=labels", labels),
+        ]);
+        let w = Wikidata {
+            cfg: WikidataCfg {
+                base_url: "http://w".into(),
+                language: "en".into(),
+                fallback_language: "en".into(),
+            },
+            http: &h,
+        };
+        let m = w
+            .lookup(&Query {
+                imdb: Some("tt6203570".into()),
+                ..Default::default()
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(m["title"], "Mountain");
+        assert_eq!(m["year"], "2017");
+        assert_eq!(m["director"], "Jennifer Peedom");
+        assert_eq!(
+            m["description"],
+            "2017 documentary film directed by Jennifer Peedom"
+        );
+        assert_eq!(m["imdb_id"], "tt6203570");
+        assert_eq!(m["tmdb_id"], "462145");
+        assert_eq!(m["thetvdb_id"], "27498");
     }
 }

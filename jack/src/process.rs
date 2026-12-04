@@ -413,6 +413,33 @@ pub(crate) fn process(
         meta.entry("imdb_id".into()).or_insert(i);
     }
     let _ = writeln!(out, "    ids: {}", found_ids(&meta, s));
+    // Asking stays the default, even when Jack is more confident. A person at a terminal
+    // is offered the combined list before the result is stored. Enter keeps Jack's choice.
+    // Sampy's judgment is a later hook and is not built here.
+    let already_picked = meta.get("user_pick").is_some_and(|v| v == "true");
+    if !unresolved
+        && !already_picked
+        && !id_flag
+        && !cfg.windup
+        && cfg.picks.is_none()
+        && cfg.candidates.ask
+        && crate::offer::person_is_here()
+    {
+        let mut stdin = || {
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            line
+        };
+        let _ = pick(
+            cfg,
+            &mut meta,
+            &mut found,
+            guessed.as_ref(),
+            http,
+            Some(&mut stdin),
+            out,
+        );
+    }
     if !dry && !print {
         match crate::handoff::hand_over(path, &meta, &found, &cfg.archive) {
             Ok(w) => {
@@ -473,10 +500,10 @@ pub(crate) fn process(
             .any(|(_, m)| m.get("user_pick").is_some_and(|v| v == "true"))
             || meta.get("user_pick").is_some_and(|v| v == "true");
         if picked {
-            list = list.only_picked_or_agreeing(&found, &meta);
+            list = list.only_picked(&found);
         }
         let label = if picked {
-            "Your picks and agreeing sources; showing for review."
+            "Your pick; showing for review."
         } else {
             "Sources agree; showing for review."
         };
@@ -628,12 +655,16 @@ pub(crate) fn pick(
     prompt: Option<&mut dyn FnMut() -> String>,
     out: &mut String,
 ) -> bool {
-    let title = meta
-        .get("show")
-        .or(meta.get("title"))
-        .cloned()
+    // Score against the filename/query, not embedded tags the filename contradicts.
+    let title = q
+        .map(|q| q.title.clone())
+        .filter(|t| !t.is_empty())
+        .or_else(|| meta.get("show").or(meta.get("title")).cloned())
         .unwrap_or_default();
     let mut list = crate::pick::list_without(&title, found, &cfg.candidates.unpickable);
+    if let Some(note) = list.confidence_note(cfg.candidates.confident_above) {
+        let _ = writeln!(out, "    {note}");
+    }
     let typed = match (&cfg.picks, prompt) {
         (Some(p), _) => {
             for line in list.lines() {
@@ -680,10 +711,10 @@ pub(crate) fn pick(
             if !list.is_empty() {
                 let _ = writeln!(
                     out,
-                    "    candidates (pick with --pick \"N ...\", at most one per source; --limit N for more):"
+                    "    candidates (pick with --pick \"N ...\", merged-entry numbers, spaces, commas, or both):"
                 );
                 for line in list.lines() {
-                    let _ = writeln!(out, "      {line}");
+                    let _ = writeln!(out, "    {line}");
                 }
             }
             None
@@ -731,7 +762,12 @@ pub(crate) fn pick(
             m.insert("match_score".into(), "1.0000".into());
             m.insert("user_pick".into(), "true".into());
             m.insert("evidence".into(), "user".into());
-            let names: Vec<&str> = rows.iter().map(|(s, _)| s.as_str()).collect();
+            let mut names: Vec<&str> = Vec::new();
+            for (s, _) in &rows {
+                if !names.contains(&s.as_str()) {
+                    names.push(s.as_str());
+                }
+            }
             let asserted: Meta = ["show", "title", "year"]
                 .iter()
                 .filter_map(|k| m.get(*k).map(|v| (k.to_string(), v.clone())))

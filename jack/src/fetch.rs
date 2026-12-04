@@ -165,11 +165,16 @@ pub(crate) fn fetch_from(
                     found.push((name.clone(), m))
                 }
                 // the search list from the same call, capped per source ([candidates] per_source)
-                cands.extend(
-                    c.into_iter()
-                        .take(cfg.candidates.per_source)
-                        .map(|m| (crate::candidates::source(name), m)),
-                );
+                let mut hits = c.into_iter();
+                if cfg.candidates.per_source > 0 {
+                    cands.extend(
+                        hits.by_ref()
+                            .take(cfg.candidates.per_source)
+                            .map(|m| (crate::candidates::source(name), m)),
+                    );
+                } else {
+                    cands.extend(hits.map(|m| (crate::candidates::source(name), m)));
+                }
             }
             // a user-supplied id that no kind of this source has: stop here, never search by title
             Err(e) if e.starts_with(providers::ID_NOT_FOUND) => return Err(e),
@@ -273,7 +278,7 @@ fn enrich_listed(found: &mut [(String, Meta)], cfg: &Config, http: &dyn Http) {
         let base = crate::pick::base(src).to_string();
         let n = seen.entry(base.clone()).or_insert(0);
         *n += 1;
-        if *n > cfg.candidates.per_source || !needs_details(m) {
+        if (cfg.candidates.per_source > 0 && *n > cfg.candidates.per_source) || !needs_details(m) {
             continue;
         }
         if let Ok(d) = crate::pick::details(&base, m, cfg, http) {

@@ -997,8 +997,8 @@ mod tests {
     fn candidates_are_listed_once_by_source_and_picks_settle_the_match() {
         let (out, _) = picks_run(&[], &picks_http());
         assert!(out.contains("candidates (pick with --pick"), "{out}");
-        assert_eq!(out.matches("tmdb:\n").count(), 1, "listed once: {out}");
-        assert!(out.contains("thetvdb:"), "{out}");
+        assert_eq!(out.matches("1. Mountain (2017)").count(), 1, "listed once: {out}");
+        assert!(!out.contains("tmdb:\n"), "one combined list, no source headers: {out}");
         // the search list is capped by [candidates] per_source
         assert!(!out.contains("Mountain Three"), "{out}");
         assert!(!out.contains("identified:"), "{out}");
@@ -1010,12 +1010,12 @@ mod tests {
     #[test]
     fn a_picked_search_hit_is_fetched_in_full_before_it_counts() {
         let h = picks_http();
-        let (out, _) = picks_run(&["--pick", "2"], &h);
+        let (out, _) = picks_run(&["--pick", "3"], &h);
         assert!(out.contains("identified: Mountain Men (2017)"), "{out}");
         assert!(out.contains("full details fetched"), "{out}");
         assert!(h.calls.borrow().iter().any(|c| c.contains("/movie/7?")));
         // --limit lists more; a pick whose details can't be fetched is reported, nothing guessed
-        let (out, _) = picks_run(&["--limit", "3", "--pick", "3"], &picks_http());
+        let (out, _) = picks_run(&["--limit", "3", "--pick", "4"], &picks_http());
         assert!(out.contains("Mountain Three"), "{out}");
         assert!(
             out.contains("couldn't fetch the details of the tmdb pick")
@@ -1069,7 +1069,8 @@ mod tests {
                 .any(|(_, m)| m.get("title").is_some_and(|t| t == "Mountain Three"))
         );
         assert!(settled, "{out}");
-        assert_eq!(meta.get("title").map(String::as_str), Some("Mountain Men"));
+        assert_eq!(meta.get("title").map(String::as_str), Some("Mountain"));
+        assert_eq!(meta.get("year").map(String::as_str), Some("2005"));
     }
 
     #[test]
@@ -1078,14 +1079,15 @@ mod tests {
         let j: serde_json::Value = serde_json::from_str(printed.trim()).unwrap();
         assert_eq!(j["v"], 1);
         let c = &j["items"][0]["candidates"];
-        let groups = c["groups"].as_array().unwrap();
-        let tmdb = groups.iter().find(|g| g["source"] == "tmdb").unwrap();
-        let rows = tmdb["rows"].as_array().unwrap();
-        assert_eq!(rows[0]["n"], 1);
-        assert_eq!(rows[0]["title"], "Mountain");
-        assert_eq!(rows[0]["ids"]["tmdb_id"], "462145");
-        assert_eq!(rows[1]["from"], "search");
-        assert!(groups.iter().any(|g| g["source"] == "thetvdb"));
+        let entries = c["entries"].as_array().unwrap();
+        assert_eq!(entries[0]["n"], 1);
+        assert!(
+            entries[0]["text"].as_str().unwrap().starts_with("Mountain (2017)"),
+            "{entries:?}"
+        );
+        assert!(entries.iter().any(|e| e["sources"]
+            .as_array()
+            .is_some_and(|s| s.iter().any(|x| x == "thetvdb"))));
         assert!(c["not_found"].is_array());
         // another windup gets the list, never a prompt or the text list
         assert!(!printed.contains("pick with --pick"));
@@ -1386,7 +1388,7 @@ mod tests {
             cfg.to_str().unwrap(),
             "--movie",
             "--pick",
-            "2,3",
+            "1",
         ]);
         let (out, _, _) = run(&c, &h).unwrap();
         assert!(
