@@ -10,6 +10,7 @@ repository.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 windups.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [dev-dependencies]
 tempfile = "3"

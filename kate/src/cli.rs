@@ -4,7 +4,7 @@ use crate::config::Config;
 use std::path::PathBuf;
 
 pub const COMMAND_LINE: &str =
-    "kate archive [--config PATH] [--dry-run] FILE... | kate -h [-j] | -V";
+    "kate archive|embed [--config PATH] [--dry-run] FILE... | kate -h [-j] | -V";
 
 pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}\n")
@@ -65,13 +65,53 @@ pub fn run_archive(args: &[String]) -> Result<String, String> {
     Ok(out)
 }
 
+fn finish(r: Result<String, String>) -> i32 {
+    match r {
+        Ok(s) => {
+            print!("{s}");
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            2
+        }
+    }
+}
+
+/// Run `embed`.
+pub fn run_embed(args: &[String]) -> Result<String, String> {
+    let r = parse(args)?;
+    let cfg = Config::load(r.config.as_deref())?;
+    let mut out = String::new();
+    let mut failed = false;
+    for f in &r.files {
+        match crate::embed::embed(&cfg, f, r.dry_run) {
+            Ok(s) => out.push_str(&s),
+            Err(e) => {
+                failed = true;
+                out.push_str(&format!("refused: {e}\n"));
+            }
+        }
+    }
+    if failed && out.lines().all(|l| l.starts_with("refused:")) {
+        return Err(out.trim_end().to_string());
+    }
+    Ok(out)
+}
+
 /// Entry used by `main`. Exit 0 ok, 2 usage or refusal.
 pub fn main(args: &[String]) -> i32 {
     if let Some(as_json) = windups::base::help::requested(args) {
-        let commands = [(
-            "archive",
-            "store a JPEG as lossless JPEG XL in Kate's archive (archive [--config PATH] [--dry-run] FILE...)",
-        )];
+        let commands = [
+            (
+                "archive",
+                "store artwork as lossless JPEG XL (archive [--config PATH] [--dry-run] FILE...)",
+            ),
+            (
+                "embed",
+                "write a JPEG for embedding, quality and longest side from config (embed [--config PATH] [--dry-run] FILE...)",
+            ),
+        ];
         let v = env!("CARGO_PKG_VERSION");
         if as_json {
             println!(
@@ -96,16 +136,8 @@ pub fn main(args: &[String]) -> i32 {
         sub.push("--dry-run".into());
     }
     match rest.first().map(String::as_str) {
-        Some("archive") => match run_archive(&sub) {
-            Ok(s) => {
-                print!("{s}");
-                0
-            }
-            Err(e) => {
-                eprintln!("{e}");
-                2
-            }
-        },
+        Some("archive") => finish(run_archive(&sub)),
+        Some("embed") => finish(run_embed(&sub)),
         _ => {
             eprint!("{}", usage());
             2

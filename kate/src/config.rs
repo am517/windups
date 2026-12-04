@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 #[serde(default)]
 pub struct Config {
     pub archive: ArchiveCfg,
+    pub embed: EmbedCfg,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -17,6 +18,33 @@ pub struct ArchiveCfg {
     pub encoder: String,
     /// Lossless JPEG recompression. Default true.
     pub lossless_jpeg: bool,
+    /// Allow PNG and WebP to lossless JPEG XL from pixels. Default false.
+    pub pixel_lossless: bool,
+}
+
+/// JPEG written for embedding in media files.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(default)]
+pub struct EmbedCfg {
+    /// JPEG quality 1-100.
+    pub jpeg_quality: u8,
+    /// Longest side in pixels. 0 = do not resize.
+    pub max_side: u32,
+    /// Convert PNG sources to JPEG.
+    pub png_to_jpeg: bool,
+    /// Empty = `<kate data folder>/embed/`.
+    pub dir: String,
+}
+
+impl Default for EmbedCfg {
+    fn default() -> Self {
+        Self {
+            jpeg_quality: 90,
+            max_side: 1000,
+            png_to_jpeg: true,
+            dir: String::new(),
+        }
+    }
 }
 
 impl Default for ArchiveCfg {
@@ -25,6 +53,7 @@ impl Default for ArchiveCfg {
             dir: String::new(),
             encoder: "cjxl".into(),
             lossless_jpeg: true,
+            pixel_lossless: false,
         }
     }
 }
@@ -59,6 +88,18 @@ impl Config {
             &windups::base::layout::Probe::real("kate", None),
         );
         layout.dir.join("archive")
+    }
+
+    /// Where embedded JPEG copies go.
+    pub fn embed_dir(&self) -> PathBuf {
+        if !self.embed.dir.is_empty() {
+            return PathBuf::from(&self.embed.dir);
+        }
+        let layout = windups::base::layout::resolve(
+            "kate",
+            &windups::base::layout::Probe::real("kate", None),
+        );
+        layout.dir.join("embed")
     }
 
     pub fn encoder(&self) -> &str {

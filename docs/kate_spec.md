@@ -15,8 +15,8 @@ Kate is the image windup. Drafted Nov 26, 2026 from existing sources only; updat
 - Code today: `kate/src/lib.rs` has `Target { EmbedJpeg, ArchiveJxl }`, a `Converter` trait and a refusing stub.
 
 ## 3. Open questions
-1. **Non-JPEG sources** (PNG, WebP): JPEG XL lossless from pixels, or lossy at what quality?
-2. **Embed JPEG**: what maximum size/dimensions and quality? PNG sources re-encoded to JPEG, or embedded as PNG (MP4 allows PNG)?
+1. **Non-JPEG sources** (PNG, WebP): **Grok Bot decided (interim, for review):** lossless JPEG XL from pixels, behind `[archive] pixel_lossless`, default off.
+2. **Embed JPEG**: **Grok Bot decided (interim, for review):** JPEG quality 90, longest side 1000 px, PNG sources converted to JPEG. Config: `[embed] jpeg_quality`, `max_side`, `png_to_jpeg`.
 3. **Where the archive lives.** **DECIDED (2026-12-03):** the JPEG XL archive lives in Kate's own folder by default, and the location and folder structure are configurable. Files stay user-accessible (coding_guidelines §4).
 4. **Who calls her**: Jack after fetching art, Lauren before embedding, or both?
 

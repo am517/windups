@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 pub mod archive;
 pub mod cli;
 pub mod config;
+pub mod embed;
 
 pub const PROFILE: &str = include_str!("../PROFILE.toml");
 
