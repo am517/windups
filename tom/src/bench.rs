@@ -1,10 +1,10 @@
 //! `tom bench-search`: time the older per-query cosine scan against the packed
 //! index. Uses random unit vectors; nothing is read from a catalog or a model.
 use crate::config::{Config, SearchCfg};
-use crate::index::{self, PackedIndex, VectorKey};
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::Instant;
+use windups::vectors::packed::{self as index, PackedIndex, VectorKey};
 
 pub const COMMAND_LINE: &str =
     "tom bench-search [--count N] [--dim D] [--queries Q] [--k K] [--config PATH] [-j]";

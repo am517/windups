@@ -6,8 +6,8 @@
 //! stays in memory for repeated queries; a memory-mapped cache file is left
 //! as a later step if a device cannot hold the packed rows.
 
-use crate::config::SearchCfg;
-use crate::dot::{self, cosine, unit};
+use super::SearchCfg;
+use super::dot::{self, cosine, unit};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -104,6 +104,11 @@ impl PackedIndex {
 
     pub fn dim(&self) -> usize {
         self.dim
+    }
+
+    /// Row keys in the order they were packed (the load order).
+    pub fn keys(&self) -> &[VectorKey] {
+        &self.ids
     }
 
     /// Packed size of the matrix (and norms, if kept), in bytes.

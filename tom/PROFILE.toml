@@ -10,7 +10,7 @@ writes = ["vectors (via Daniel)"]
 
 [[success_checks]]
 check = "every embedded text has a vector stored with its model name"
-test = "windups/src/vectors.rs::store_and_search_by_model"
+test = "windups/src/vectors/mod.rs::store_and_search_by_model"
 
 [[success_checks]]
 check = "the same text and model give the same vector"

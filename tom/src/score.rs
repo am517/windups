@@ -3,9 +3,9 @@
 //! models are listed in config; this module does not download or run those models.
 use crate::Embedder;
 use crate::config::SearchCfg;
-use crate::index::{PackedIndex, VectorKey};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use windups::vectors::{PackedIndex, VectorKey};
 
 /// One passage and the queries that should retrieve it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

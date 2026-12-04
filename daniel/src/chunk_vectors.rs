@@ -2,7 +2,7 @@
 //! model id and version, only for the chunk text he was given), and searching one model at a time.
 use crate::catalog::Catalog;
 use rusqlite::{Connection, OptionalExtension, params};
-use windups::vectors::{Model, cosine, from_blob, to_blob};
+use windups::vectors::{Model, to_blob};
 
 fn err(e: rusqlite::Error) -> String {
     e.to_string()
@@ -126,6 +126,7 @@ pub fn store_with(
 }
 
 /// Top `k` (chunk id, score) among this model's and version's vectors of the same size.
+/// Uses the shared packed, load-once matrix (`windups::vectors`).
 pub fn search(
     c: &Connection,
     catalog: Catalog,
@@ -134,24 +135,7 @@ pub fn search(
     k: usize,
 ) -> Result<Vec<(i64, f32)>, String> {
     let n = text_layer(catalog)?;
-    let mut st = c
-        .prepare(&format!(
-            "SELECT chunk_id, vector FROM {n}_vectors WHERE model = ?1 AND model_version = ?2 AND dim = ?3"
-        ))
-        .map_err(err)?;
-    let mut hits: Vec<(i64, f32)> = st
-        .query_map(params![model.id, model.version, query.len() as i64], |r| {
-            Ok((
-                r.get(0)?,
-                cosine(query, &from_blob(&r.get::<_, Vec<u8>>(1)?)),
-            ))
-        })
-        .map_err(err)?
-        .collect::<Result<_, _>>()
-        .map_err(err)?;
-    hits.sort_by(|a, b| b.1.total_cmp(&a.1));
-    hits.truncate(k);
-    Ok(hits)
+    windups::vectors::search_chunk_vectors(c, &format!("{n}_vectors"), model, query, k)
 }
 
 #[cfg(test)]

@@ -49,46 +49,7 @@ impl Default for BakeoffCfg {
     }
 }
 
-/// How Tom packs and searches stored vectors. Tweakable; the catalog blobs are
-/// not changed.
-#[derive(Deserialize, Debug, Clone)]
-#[serde(default)]
-pub struct SearchCfg {
-    /// Hits to return when a caller does not pass `k`.
-    pub top_k: usize,
-    /// Unit-normalize each row when the index is built, so a search is a plain
-    /// dot product.
-    pub normalize: bool,
-    /// Keep one packed matrix per model and version, and reuse it.
-    pub cache: bool,
-    /// Exact f32 scan when `"off"` (the default). `"binary"` and `"int8"` are
-    /// reserved for a later prefilter plus f32 rescore; they are not built yet
-    /// and a search will refuse them.
-    pub prefilter: String,
-}
-
-impl Default for SearchCfg {
-    fn default() -> Self {
-        Self {
-            top_k: 10,
-            normalize: true,
-            cache: true,
-            prefilter: "off".into(),
-        }
-    }
-}
-
-impl SearchCfg {
-    /// Refuse a reserved prefilter that is not implemented yet.
-    pub fn check(&self) -> Result<(), String> {
-        match self.prefilter.trim() {
-            "off" | "" => Ok(()),
-            other => Err(format!(
-                "search.prefilter {other} is not implemented; use off (int8 and binary prefilters are a later step)"
-            )),
-        }
-    }
-}
+pub use windups::vectors::SearchCfg;
 
 const DEFAULTS: &str = include_str!("../config/tom.toml");
 

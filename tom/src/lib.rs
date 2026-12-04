@@ -1,11 +1,8 @@
 //! Tom, the vector windup. Embeds texts (Mary's summary first, else the description) for
-//! meaning search; vectors go to the shared `vectors` table via Daniel. Search uses a packed,
-//! load-once index ([`index`]) with a portable dot product ([`dot`]).
+//! meaning search; vectors go to the shared `vectors` table via Daniel. Search uses the shared packed, load-once index (`windups::vectors`).
 pub mod bench;
 pub mod cli;
 pub mod config;
-pub mod dot;
-pub mod index;
 pub mod llama;
 pub mod score;
 
