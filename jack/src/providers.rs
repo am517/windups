@@ -1194,6 +1194,7 @@ impl Provider for Omdb<'_> {
         put(&mut m, "rated", g("Rated"));
         put(&mut m, "genre", g("Genre"));
         put(&mut m, "awards", g("Awards"));
+        put(&mut m, "director", g("Director"));
         put(&mut m, "description", g("Plot"));
         put(&mut m, "poster_url", g("Poster"));
         put(&mut m, "rating_imdb", g("imdbRating"));

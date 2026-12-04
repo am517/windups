@@ -216,9 +216,11 @@ base_url = "https://www.omdbapi.com/"
 
 [providers.wikidata]
 
-# Cross-ids, franchise and series groupings. Looked up only by a known id.
+# Cross-ids, title, year, director and description. Looked up only by a known id.
+# Labels use `language`, then `fallback_language`.
 base_url = "https://www.wikidata.org/w/api.php"
 language = "en"
+fallback_language = "en"
 
 [providers.wikipedia]
 
@@ -432,10 +434,12 @@ stale_after_days = 7
 # Extra words for `jack talk`, e.g. backup = ["stash"]
 
 [candidates]
-# When Jack can't decide, he lists the candidates grouped by source, numbered across the list.
-# You pick at most one per source (numbers separated by spaces, Enter for none); picked ones count
-# as confirming sources, unpicked ones are ignored. `--pick "1 6"` gives the picks without a prompt.
-# Ask on a terminal only (never in a pipe or for another windup).
+# When sources agree, the candidate list is view-only ("Sources agree; showing for review").
+# When they disagree, Jack asks you to pick a number (at most one per source; Enter for none).
+# `--dry-run` uses the same prompts and only skips writing. `--pick "1 6"` gives the picks
+# without a prompt. Ask on a terminal only (never in a pipe or for another windup).
+# If sources share an id but list different years, the earliest year is kept; later years
+# are notes, not conflicts, and there is no prompt for a year-only disagreement.
 ask = true
 # Keep at most this many hits from each source's search list (e.g. tmdb:search). `--limit N`
 # changes it for one run; "more" at the prompt searches again with `more` extra per source.

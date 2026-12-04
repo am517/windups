@@ -72,16 +72,36 @@ fn shared_id(hits: &[&(String, Meta)]) -> bool {
         "thetvdb_id",
         "thetvdb_series_id",
     ];
+    let metas: Vec<&Meta> = hits
+        .iter()
+        .map(|(_, m)| m)
+        .filter(|m| !id_tags(m).is_empty())
+        .collect();
+    if metas.len() < 2 {
+        return false;
+    }
     for k in KEYS {
-        let vals: Vec<&str> = hits
+        let vals: Vec<&str> = metas
             .iter()
-            .filter_map(|(_, m)| m.get(*k).filter(|v| !v.is_empty()).map(|s| s.as_str()))
+            .filter_map(|m| m.get(*k).filter(|v| !v.is_empty()).map(|s| s.as_str()))
             .collect();
-        if vals.len() >= 2 && vals.iter().all(|v| *v == vals[0]) {
-            return true;
+        if vals.len() >= 2 && !vals.iter().all(|v| *v == vals[0]) {
+            return false;
         }
     }
-    false
+    let n = metas.len();
+    let mut seen = vec![false; n];
+    let mut stack = vec![0usize];
+    seen[0] = true;
+    while let Some(i) = stack.pop() {
+        for j in 0..n {
+            if !seen[j] && share_id(metas[i], metas[j]) {
+                seen[j] = true;
+                stack.push(j);
+            }
+        }
+    }
+    seen.iter().all(|ok| *ok)
 }
 
 fn id_tags(m: &Meta) -> Vec<String> {
@@ -244,7 +264,9 @@ fn variations(hits: &[&(String, Meta)], year_tolerance: u32) -> Option<String> {
         .collect();
     names.sort();
     names.dedup();
-    let year_off = years.len() > 1 && year_spread(&years) > year_tolerance as i64;
+    // Year-only differences when the IDs agree are not a conflict (earliest year is kept).
+    let year_off =
+        years.len() > 1 && year_spread(&years) > year_tolerance as i64 && !shared_id(hits);
     if !year_off && names.len() <= 1 {
         return None;
     }
@@ -745,6 +767,27 @@ mod tests {
             decide(&q("Amelie", None), &none, &f, 0, 0.90).reason(),
             Some("needs_flags"),
             "years beyond tolerance with no shared id are different works"
+        );
+    }
+    #[test]
+    fn a_year_only_disagreement_with_agreeing_ids_is_not_a_prompt() {
+        let none = Settings::default();
+        let row = |src: &str, year: &str| {
+            (
+                src.into(),
+                [
+                    ("title".to_string(), "Mountain".into()),
+                    ("year".to_string(), year.into()),
+                    ("imdb_id".to_string(), "tt6203570".into()),
+                ]
+                .into(),
+            )
+        };
+        let f = [row("thetvdb", "2017"), row("omdb", "2018")];
+        let d = d0(&q("Mountain", Some("2017")), &none, &f);
+        assert!(
+            d.is_sure(),
+            "year-only + shared id should not need judgment: {d:?}"
         );
     }
     #[test]

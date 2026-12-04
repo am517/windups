@@ -138,6 +138,9 @@ pub fn help(as_json: bool) -> String {
         o.push_str(&format!("  {name:width$}  {does}\n"));
     }
     o.push('\n');
+    o.push_str(
+        "\nCandidates:\n  When sources agree, the list is view-only (\"Sources agree; showing for review\").\n  When they disagree, Jack asks you to pick a number.\n  --dry-run uses the same prompts and only skips writing.\n  If sources share an id but list different years, the earliest year is kept and the others are notes; there is no prompt for a year-only disagreement.\n",
+    );
     o.push_str(&human());
     o
 }

@@ -39,7 +39,11 @@ pub fn base(source: &str) -> &str {
 pub struct Row {
     pub n: usize,
     pub index: usize,
+    /// Headline without number or indent: `Title (Year) - score X.XX`.
     pub text: String,
+    pub ids: Option<String>,
+    pub director: Option<String>,
+    pub description: Option<String>,
 }
 
 /// Candidates grouped by source (first-seen order), and the sources that found nothing usable.
@@ -64,6 +68,49 @@ fn ids(m: &Meta) -> Vec<String> {
             .map(|v| format!("{k}:{v}"))
     })
     .collect()
+}
+
+/// `imdb tt6203570, tmdb 462145, thetvdb 27498` — only ids that are present.
+fn ids_line(m: &Meta) -> Option<String> {
+    let parts = [
+        ("imdb", &["imdb_id"][..]),
+        ("tmdb", &["tmdb_id", "tmdb_series_id"][..]),
+        ("thetvdb", &["thetvdb_id", "thetvdb_series_id"][..]),
+    ];
+    let mut out = Vec::new();
+    for (name, keys) in parts {
+        if let Some(v) = keys
+            .iter()
+            .find_map(|k| m.get(*k).filter(|s| !s.is_empty()))
+        {
+            out.push(format!("{name} {v}"));
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out.join(", "))
+    }
+}
+
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn score_of(query_title: &str, m: &Meta, t: &str) -> String {
+    m.get("match_score")
+        .and_then(|s| s.parse::<f64>().ok())
+        .map(|n| format!("{n:.2}"))
+        .unwrap_or_else(|| format!("{:.2}", crate::similarity::score(query_title, t)))
+}
+
+fn is_chosen(m: &Meta, chosen: Option<&Meta>) -> bool {
+    let Some(chosen) = chosen else {
+        return false;
+    };
+    let mine = ids(chosen);
+    ids(m).iter().any(|i| mine.contains(i))
+        || (title(m).is_some() && title(m) == title(chosen) && m.get("year") == chosen.get("year"))
 }
 
 fn title(m: &Meta) -> Option<&str> {
@@ -116,21 +163,30 @@ pub fn list_without(query_title: &str, found: &[(String, Meta)], skip: &[String]
         if dup {
             continue;
         }
-        let t = title(m).unwrap_or("?");
-        let year = m.get("year").map_or("?", |y| y.as_str());
-        let score = m
-            .get("match_score")
-            .map(|s| s.chars().take(4).collect::<String>())
-            .unwrap_or_else(|| format!("{:.2}", crate::similarity::score(query_title, t)));
-        let id = ids(m)
-            .into_iter()
-            .next()
-            .map(|i| format!(", {i}"))
-            .unwrap_or_default();
+        let t = title(m).unwrap_or("no title or year");
+        let year = m
+            .get("year")
+            .map(|y| y.as_str())
+            .filter(|y| !y.is_empty())
+            .unwrap_or("year unknown");
+        let headline = if title(m).is_some() {
+            format!("{t} ({year}) - score {}", score_of(query_title, m, t))
+        } else {
+            "no title or year".into()
+        };
         l.groups[pos].1.push(Row {
             n: 0,
             index,
-            text: format!("{t} ({year}){id}, score {score}"),
+            text: headline,
+            ids: ids_line(m),
+            director: m
+                .get("director")
+                .filter(|s| !s.is_empty())
+                .map(|s| one_line(s)),
+            description: m
+                .get("description")
+                .filter(|s| !s.is_empty())
+                .map(|s| one_line(s)),
         });
     }
     // numbered in the order shown
@@ -138,7 +194,6 @@ pub fn list_without(query_title: &str, found: &[(String, Meta)], skip: &[String]
         for r in rows.iter_mut() {
             n += 1;
             r.n = n;
-            r.text = format!("{n}. {}", r.text);
         }
     }
     l
@@ -219,33 +274,40 @@ impl List {
     /// The lines with the rows that are the chosen work marked `*` (shared id, or same title
     /// and year as `chosen`).
     pub fn marked(&self, found: &[(String, Meta)], chosen: &Meta) -> Vec<String> {
-        let mine = ids(chosen);
+        self.lines_for(found, Some(chosen))
+    }
+    /// The lines to show, once (no chosen mark).
+    pub fn lines(&self) -> Vec<String> {
+        self.lines_for(&[], None)
+    }
+
+    /// Grouped by service, a blank line between candidates, ids/director/description under each.
+    pub fn lines_for(&self, found: &[(String, Meta)], chosen: Option<&Meta>) -> Vec<String> {
         let mut v = vec![];
         for (src, rows) in &self.groups {
             v.push(format!("{src}:"));
-            for r in rows {
-                let m = &found[r.index].1;
-                let same = ids(m).iter().any(|i| mine.contains(i))
-                    || (title(m).is_some()
-                        && title(m) == title(chosen)
-                        && m.get("year") == chosen.get("year"));
-                v.push(format!("  {}{}", r.text, if same { "  *" } else { "" }));
+            for (i, r) in rows.iter().enumerate() {
+                if i > 0 {
+                    v.push(String::new());
+                }
+                let star = found
+                    .get(r.index)
+                    .is_some_and(|(_, m)| is_chosen(m, chosen));
+                let mark = if star { " *" } else { "" };
+                v.push(format!("    {n}. {text}{mark}", n = r.n, text = r.text));
+                if let Some(ids) = &r.ids {
+                    v.push(format!("        ids: {ids}"));
+                }
+                if let Some(d) = &r.director {
+                    v.push(format!("        director: {d}"));
+                }
+                if let Some(d) = &r.description {
+                    v.push(format!("        description: {d}"));
+                }
             }
         }
         if !self.not_found.is_empty() {
-            v.push(format!("not found: {}", self.not_found.join(", ")));
-        }
-        v
-    }
-    /// The lines to show, once.
-    pub fn lines(&self) -> Vec<String> {
-        let mut v = vec![];
-        for (src, rows) in &self.groups {
-            v.push(format!("{src}:"));
-            v.extend(rows.iter().map(|r| format!("  {}", r.text)));
-        }
-        if !self.not_found.is_empty() {
-            v.push(format!("not found: {}", self.not_found.join(", ")));
+            v.push(format!("no data: {}", self.not_found.join(", ")));
         }
         v
     }
@@ -333,11 +395,15 @@ mod tests {
             l.lines(),
             [
                 "thetvdb:",
-                "  1. Mountain (2017), thetvdb_id:27498, score 1.00",
+                "    1. Mountain (2017) - score 1.00",
+                "        ids: thetvdb 27498",
                 "tmdb:",
-                "  2. Brokeback Mountain (2005), tmdb_id:142, score 0.44",
-                "  3. Mountain (2017), tmdb_id:462145, score 1.00",
-                "not found: wikidata",
+                "    2. Brokeback Mountain (2005) - score 0.44",
+                "        ids: tmdb 142",
+                "",
+                "    3. Mountain (2017) - score 1.00",
+                "        ids: tmdb 462145",
+                "no data: wikidata",
             ]
         );
     }
@@ -381,20 +447,54 @@ mod tests {
             ("tmdb_id", "462145"),
         ]);
         let marked = l.marked(&f, &chosen);
+        let text = marked.join("\n");
         assert!(
             marked
                 .iter()
-                .any(|x| x.contains("Mountain (2017), thetvdb_id:27498") && x.ends_with("*"))
+                .any(|x| x.contains("Mountain (2017) - score 1.00 *")),
+            "{text}"
         );
+        assert!(text.contains("ids: tmdb 462145"), "{text}");
         assert!(
             marked
                 .iter()
-                .any(|x| x.contains("tmdb_id:462145") && x.ends_with("*"))
+                .any(|x| x.contains("Brokeback") && !x.ends_with("*")),
+            "{text}"
+        );
+    }
+    #[test]
+    fn a_candidate_lists_ids_director_and_a_one_line_description() {
+        let f = vec![(
+            "thetvdb".into(),
+            m(&[
+                ("title", "Mountain"),
+                ("year", "2017"),
+                ("imdb_id", "tt6203570"),
+                ("tmdb_id", "462145"),
+                ("thetvdb_id", "27498"),
+                ("director", "Jennifer  Peedom"),
+                ("description", "A  journey\nthrough mountains."),
+            ]),
+        )];
+        let text = list("Mountain", &f).lines().join("\n");
+        assert!(
+            text.contains("    1. Mountain (2017) - score 1.00"),
+            "{text}"
         );
         assert!(
-            marked
-                .iter()
-                .any(|x| x.contains("Brokeback") && !x.ends_with("*"))
+            text.contains("        ids: imdb tt6203570, tmdb 462145, thetvdb 27498"),
+            "{text}"
         );
+        assert!(text.contains("        director: Jennifer Peedom"), "{text}");
+        assert!(
+            text.contains("        description: A journey through mountains."),
+            "{text}"
+        );
+        let emptyish = vec![("wikidata".into(), m(&[("imdb_id", "tt6203570")]))];
+        let text = list("Mountain", &emptyish).lines().join("\n");
+        assert!(text.contains("    1. no title or year"), "{text}");
+        assert!(text.contains("        ids: imdb tt6203570"), "{text}");
+        assert!(!text.contains("? (?)"), "{text}");
+        assert!(!text.contains("score 0.00"), "{text}");
     }
 }

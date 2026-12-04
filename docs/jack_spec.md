@@ -54,7 +54,7 @@ Jack is the metadata windup.
 |---|---|---|
 | another windup (over rustls) | no | Return the unresolved result (status 1 with reason fields); nothing else. |
 | another windup (over rustls) | yes | Talk it through with the caller like a normal agent (via Sammy). |
-| person | no | Ask: "Would you like to see candidates (y/n)?" On yes, list the candidates once, grouped by source and numbered across the list; the person picks at most one per source (numbers separated by spaces, Enter for none). Not on a terminal, the list is printed once with a hint to use `--pick`. |
+| person | no | Ask: "Would you like to see candidates (y/n)?" On yes, list the candidates once, grouped by service, with a blank line between entries. When sources disagree, Jack asks the person to pick a number. When they agree, the list is view-only (`Sources agree; showing for review`). `--dry-run` uses the same prompts and only skips writing. Not on a terminal, the list is printed once with a hint to use `--pick`. |
 | person | yes | Talk like a normal agent (via Sammy). |
 
 - Candidate picks (Nov 27): picked candidates count as confirming sources; unpicked ones are ignored. The picks then go through the same consensus rule, so picks naming different works settle nothing. `--pick "N ..."` gives the picks without a prompt, using the numbers in the list. Config `[candidates]`: `ask` (default true; asks on a terminal only), `per_source` (search hits kept per source, default 5) and `more` (default 5).
@@ -64,10 +64,11 @@ Jack is the metadata windup.
 - TVmaze and iTunes hits are left out of the list (`[candidates] unpickable`), because Jack has no id lookup for them to fetch a pick in full. **DECIDED (2026-11-27):** their id lookups come later. Amazon is a maybe: first check whether a usable API exists.
 - **PROPOSED (2026-11-27), mention flow:** Daniel sends Jack a mention; Jack only fetches metadata (for papers, references resolved by DOI first) and returns the results to Daniel. He neither knows nor cares whether the item is owned. Daniel then activates the other windups. See daniel_spec §8a.
 - **PROPOSED (2026-11-27, agreed):** Jack also reads photo EXIF and other in-file metadata (for Daniel's photos catalog); Lauren only writes it.
-- When Jack chooses a match himself, a person on a terminal is asked "Would you like to see the candidates I chose from (y/n)?". On yes, the list is shown with the agreeing sources marked `*`. Nothing is picked there.
+- When Jack chooses a match himself, a person on a terminal is asked "Would you like to see the candidates I chose from (y/n)?". On yes, the list is labelled `Sources agree; showing for review`, with the agreeing sources marked `*`. Nothing is picked there. `--dry-run` does not change this, apart from writing nothing.
+- **DECIDED (2026-12-03):** If sources disagree on year but the IDs agree (clearly the same work), Jack always keeps the earliest year. Other years are notes, for example `note: also listed as 2018 (omdb), likely a different country or release format`, not conflicts, and he never prompts for a year-only disagreement. Real disagreements on non-year fields, and ID disagreements, are still shown as `disagreements: …`.
 - More results: typing `more` at the prompt searches again with `more` extra hits per source and shows the new list. `--limit N` sets the hits per source for one run.
 - `-j` carries the full candidate list for each item (`candidates`: groups by source, with the same numbers; see `windups/schema/handoff_v1.md`), so Sammy or a calling windup can use it. A windup never gets a prompt.
-- In the list, sources whose rows have no title and no id show as one `not found: ...` line, and they count neither way.
+- In the list, sources whose rows have no title and no id show as one `no data: ...` line, and they count neither way. A row with ids but no title says `no title or year` (never `? (?)`).
 
 ## 4. Responses
 - Every response is concise but descriptive

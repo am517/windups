@@ -38,7 +38,7 @@ pub fn choose(
         eprintln!("{line}");
     }
     eprintln!(
-        "Pick at most one per source (numbers separated by spaces; Enter for none{}):",
+        "Sources disagree; pick a number (at most one per source; numbers separated by spaces; Enter for none{}):",
         if more {
             "; \"more\" for more results"
         } else {
@@ -51,8 +51,9 @@ pub fn choose(
     picks
 }
 
-/// After Jack chose a match himself: "see the candidates (y/n)?", then the list with the
-/// chosen work's rows marked `*`. Read-only: nothing is picked here.
+/// After Jack chose a match himself: "see the candidates (y/n)?", then a view-only list
+/// labelled "Sources agree; showing for review." Chosen rows are marked `*`. Nothing is picked
+/// here. `--dry-run` uses the same prompts and only skips writing.
 pub fn show_chosen(lines: &[String], read: &mut dyn FnMut() -> String) -> bool {
     if lines.is_empty() {
         return false;
@@ -65,7 +66,7 @@ pub fn show_chosen(lines: &[String], read: &mut dyn FnMut() -> String) -> bool {
     for line in lines {
         eprintln!("{line}");
     }
-    eprintln!("(* = the sources that agree on my choice)");
+    eprintln!("Sources agree; showing for review.");
     true
 }
 

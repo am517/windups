@@ -11,6 +11,8 @@ pub struct WikidataCfg {
     pub base_url: String,
     /// Label language, also picks the Wikipedia site ("<language>wiki").
     pub language: String,
+    /// Used when a label, description or name is missing in `language` (default English).
+    pub fallback_language: String,
 }
 
 pub struct Wikidata<'a> {
@@ -32,6 +34,58 @@ const GROUPS: [(&str, &str); 2] = [("franchise", "P8345"), ("series_group", "P17
 fn claim(e: &Value, p: &str) -> Option<String> {
     let v = &e["claims"][p][0]["mainsnak"]["datavalue"]["value"];
     s(v).or_else(|| s(&v["id"]))
+}
+
+fn langs(cfg: &WikidataCfg) -> (String, String) {
+    let lang = if cfg.language.is_empty() {
+        "en".into()
+    } else {
+        cfg.language.clone()
+    };
+    let fallback = if cfg.fallback_language.is_empty() {
+        "en".into()
+    } else {
+        cfg.fallback_language.clone()
+    };
+    (lang, fallback)
+}
+
+/// Label or description in the user's language, then the fallback, then any language present.
+fn lang_text(map: &Value, lang: &str, fallback: &str) -> Option<String> {
+    s(&map[lang]["value"])
+        .or_else(|| s(&map[fallback]["value"]))
+        .or_else(|| {
+            map.as_object()
+                .and_then(|o| o.values().find_map(|v| s(&v["value"])))
+        })
+}
+
+fn year_from(e: &Value) -> Option<String> {
+    let t = e["claims"]["P577"][0]["mainsnak"]["datavalue"]["value"]["time"].as_str()?;
+    let d: String = t
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take(4)
+        .collect();
+    if d.len() == 4 { Some(d) } else { None }
+}
+
+fn item_ids(e: &Value, p: &str) -> Vec<String> {
+    e["claims"][p]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| s(&c["mainsnak"]["datavalue"]["value"]["id"]))
+        .collect()
+}
+
+fn language_query(cfg: &WikidataCfg) -> String {
+    let (lang, fallback) = langs(cfg);
+    if lang == fallback {
+        enc(&lang)
+    } else {
+        enc(&format!("{lang}|{fallback}"))
+    }
 }
 
 impl Wikidata<'_> {
@@ -62,8 +116,8 @@ impl Wikidata<'_> {
 
     fn labels(&self, ids: &[String]) -> Result<Value, String> {
         self.api(&format!(
-            "action=wbgetentities&props=labels&languages={}&ids={}",
-            enc(&self.cfg.language),
+            "action=wbgetentities&props=labels&languages={}&languagefallback=1&ids={}",
+            language_query(&self.cfg),
             enc(&ids.join("|"))
         ))
     }
@@ -100,7 +154,7 @@ impl Wikidata<'_> {
         let r = self.api(&format!(
             "action=wbgetentities&sites={site}&titles={}&props=claims%7Csitelinks%7Clabels&languages={}",
             enc(&title),
-            enc(&self.cfg.language)
+            language_query(&self.cfg)
         ))?;
         let Some(qid) = r["entities"].as_object().and_then(|entities| {
             entities
@@ -113,14 +167,10 @@ impl Wikidata<'_> {
         self.meta_of(&qid, &r["entities"][&qid])
     }
 
-    fn entity(&self, qid: &str, with_label: bool) -> Result<Option<Meta>, String> {
-        let props = if with_label {
-            "claims%7Csitelinks%7Clabels"
-        } else {
-            "claims%7Csitelinks"
-        };
+    fn entity(&self, qid: &str, _with_label: bool) -> Result<Option<Meta>, String> {
         let r = self.api(&format!(
-            "action=wbgetentities&props={props}&ids={}",
+            "action=wbgetentities&props=claims%7Csitelinks%7Clabels%7Cdescriptions&languages={}&languagefallback=1&ids={}",
+            language_query(&self.cfg),
             enc(qid)
         ))?;
         if r["entities"][qid].is_null() {
@@ -131,30 +181,46 @@ impl Wikidata<'_> {
 
     fn meta_of(&self, qid: &str, e: &Value) -> Result<Option<Meta>, String> {
         let mut m = Meta::new();
+        let (lang, fallback) = langs(&self.cfg);
         m.insert("wikidata_id".into(), qid.to_string());
-        if let Some(title) = s(&e["labels"][&self.cfg.language]["value"]) {
+        if let Some(title) = lang_text(&e["labels"], &lang, &fallback) {
             m.insert("title".into(), title);
         }
+        if let Some(d) = lang_text(&e["descriptions"], &lang, &fallback) {
+            m.insert("description".into(), d);
+        }
+        put(&mut m, "year", year_from(e));
         for (k, p) in IDS {
             put(&mut m, k, claim(e, p));
         }
         put(
             &mut m,
             "wikipedia_title",
-            s(&e["sitelinks"][format!("{}wiki", self.cfg.language)]["title"]),
+            s(&e["sitelinks"][format!("{lang}wiki")]["title"])
+                .or_else(|| s(&e["sitelinks"][format!("{fallback}wiki")]["title"])),
         );
-        let g: Vec<(&str, String)> = GROUPS
+        let mut items: Vec<(String, String)> = GROUPS
             .iter()
-            .filter_map(|(k, p)| claim(e, p).map(|id| (*k, id)))
+            .filter_map(|(k, p)| claim(e, p).map(|id| ((*k).to_string(), id)))
             .collect();
-        if !g.is_empty() {
-            let l = self.labels(&g.iter().map(|x| x.1.clone()).collect::<Vec<_>>())?;
-            for (k, id) in g {
-                put(
-                    &mut m,
-                    k,
-                    s(&l["entities"][&id]["labels"][&self.cfg.language]["value"]),
-                );
+        let directors = item_ids(e, "P57");
+        items.extend(directors.iter().cloned().map(|id| ("director".into(), id)));
+        if !items.is_empty() {
+            let ids: Vec<String> = items.iter().map(|x| x.1.clone()).collect();
+            let l = self.labels(&ids)?;
+            let mut director_names: Vec<String> = Vec::new();
+            for (k, id) in items {
+                let name = lang_text(&l["entities"][&id]["labels"], &lang, &fallback);
+                if k == "director" {
+                    if let Some(n) = name {
+                        director_names.push(n);
+                    }
+                } else {
+                    put(&mut m, &k, name);
+                }
+            }
+            if !director_names.is_empty() {
+                m.insert("director".into(), director_names.join(", "));
             }
         }
         Ok(Some(m))
@@ -189,6 +255,7 @@ mod tests {
             cfg: WikidataCfg {
                 base_url: "http://w".into(),
                 language: "en".into(),
+                fallback_language: "en".into(),
             },
             http: &h,
         };
@@ -229,6 +296,7 @@ mod tests {
             cfg: WikidataCfg {
                 base_url: "http://w".into(),
                 language: "en".into(),
+                fallback_language: "en".into(),
             },
             http: &h,
         };
@@ -252,11 +320,58 @@ mod tests {
             cfg: WikidataCfg {
                 base_url: "http://w".into(),
                 language: "en".into(),
+                fallback_language: "en".into(),
             },
             http: &h,
         };
         let m = w.by_wikipedia("The Matrix").unwrap().unwrap();
         assert_eq!(m["wikidata_id"], "Q83495");
         assert_eq!(m["imdb_id"], "tt0133093");
+    }
+
+    #[test]
+    fn a_lookup_by_imdb_fills_title_year_director_and_description() {
+        let item = |v: &str| json!([{"mainsnak":{"datavalue":{"value":{"id":v}}}}]);
+        let time = json!([{"mainsnak":{"datavalue":{"value":{"time":"+2017-08-25T00:00:00Z","precision":11}}}}]);
+        let h = FakeHttp::new(vec![
+            (
+                "srsearch=haswbstatement%3AP345%3Dtt6203570",
+                json!({"query":{"search":[{"title":"Q33121441"}]}}),
+            ),
+            (
+                "props=claims",
+                json!({"entities":{"Q33121441":{
+                    "labels":{"en":{"value":"Mountain"}},
+                    "descriptions":{"en":{"value":"2017 documentary film"}},
+                    "claims":{"P345":[{"mainsnak":{"datavalue":{"value":"tt6203570"}}}],"P577":time,"P57":item("Q1")},
+                    "sitelinks":{"enwiki":{"title":"Mountain (2017 film)"}}
+                }}}),
+            ),
+            (
+                "props=labels",
+                json!({"entities":{"Q1":{"labels":{"en":{"value":"Jennifer Peedom"}}}}}),
+            ),
+        ]);
+        let w = Wikidata {
+            cfg: WikidataCfg {
+                base_url: "http://w".into(),
+                language: "ja".into(),
+                fallback_language: "en".into(),
+            },
+            http: &h,
+        };
+        let m = w
+            .lookup(&Query {
+                imdb: Some("tt6203570".into()),
+                ..Default::default()
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(m["title"], "Mountain");
+        assert_eq!(m["year"], "2017");
+        assert_eq!(m["director"], "Jennifer Peedom");
+        assert_eq!(m["description"], "2017 documentary film");
+        assert_eq!(m["imdb_id"], "tt6203570");
+        assert_eq!(m["wikipedia_title"], "Mountain (2017 film)");
     }
 }

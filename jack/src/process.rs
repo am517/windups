@@ -392,6 +392,7 @@ pub(crate) fn process(
         }
         return Ok(());
     }
+    let year_notes = crate::conflicts::apply_earliest_year(&mut meta, &found);
     let title = meta
         .get("show")
         .or(meta.get("title"))
@@ -399,6 +400,12 @@ pub(crate) fn process(
     let year = meta.get("year").map_or("?", |value| value.as_str());
     let score = meta.get("match_score").map_or("?", |value| value.as_str());
     let _ = writeln!(out, "    identified: {title} ({year}), score {score}");
+    for n in &year_notes {
+        let _ = writeln!(out, "    {n}");
+    }
+    for line in crate::conflicts::format(&crate::conflicts::find(&meta, &found)) {
+        let _ = writeln!(out, "    {line}");
+    }
     // Jack chose himself: a person may look at the candidates, the chosen ones marked
     if !cfg.windup && cfg.candidates.ask && crate::offer::person_is_here() {
         let list = crate::pick::list_without(title, &found, &cfg.candidates.unpickable);
