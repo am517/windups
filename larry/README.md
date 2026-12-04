@@ -10,6 +10,7 @@ larry hash --full -j <video.mkv>  # the whole file (b3:), proof of identical byt
 larry hash --store <video.mkv>    # also record it in larry.db
 larry hash --lookalike <image.jpg> # image look-alike hashes (dhash, phash); propose similar images
 larry hash --lookalike <video.mkv> # video frame-hash sequence (1 frame/s, needs ffmpeg); propose same, clip or close
+larry hash --lookalike <song.mp3>  # audio fingerprint (Chromaprint); propose same, clip or close
 larry -h [-j]
 ```
 

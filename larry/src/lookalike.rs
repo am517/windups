@@ -203,8 +203,8 @@ pub fn run(
     }
     for (path, exact) in results {
         let p = path.display();
-        if media_of(path) == Media::Video {
-            continue; // reported by the video look-alike pass (vlookalike.rs)
+        if matches!(media_of(path), Media::Video | Media::Audio) {
+            continue; // reported by the video and audio look-alike passes
         }
         if media_of(path) != Media::Image {
             let _ = writeln!(out, "look-alike skipped  {p}: not an image (by extension)");

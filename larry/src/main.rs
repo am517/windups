@@ -83,6 +83,9 @@ fn main() {
                 report.push_str(&larry::vlookalike::run(
                     &results, &mut store, &cfg.video, r.dry_run,
                 ));
+                report.push_str(&larry::alookalike::run(
+                    &results, &mut store, &cfg.audio, r.dry_run,
+                ));
                 if r.json {
                     eprintln!("{report}");
                 } else {

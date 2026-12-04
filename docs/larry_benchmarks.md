@@ -104,3 +104,40 @@ Decisions:
 - **Dropped:** offset by vote count (wrong offsets on repetitive videos); requiring both
   algorithms per frame (misses letterbox).
 - **Not solved:** heavy crops (30%); offset for videos whose picture does not change.
+
+## Audio (card 4)
+
+Method: decode the audio (pure Rust `symphonia`; the optional local ffmpeg only as a fallback for
+codecs it cannot decode, for example Opus) and compute a Chromaprint fingerprint with the pure
+Rust `rusty-chromaprint` (MIT): one 32-bit item about every 0.124 s. Two fingerprints are aligned
+with its `match_fingerprints`, which returns similar segments with a score (0 = identical,
+32 = unrelated). Segments above `[audio] max_segment_score` are ignored; the matched time gives
+each side's coverage and so `possible_same`, `clip_of` (with offset) or `near_dup`.
+
+Fixtures (generated, not committed): 6 base "songs" of 60 s (random melodies from different
+scales, bass beats, pads; mono 44.1 kHz). Each has 7 variants: MP3 64 kbps, AAC 48 kbps, Ogg
+Vorbis, a clip from 20 s to 40 s (MP3), volume -10 dB (FLAC), mono 22.05 kHz MP3, trimmed to the
+first 45 s (FLAC). 48 files. Positive pairs: a base and its variant (6 per variant). Negative
+pairs: files from two different bases (79 pairs, each counted once).
+
+| Segment score limit | AAC / MP3 / Vorbis / quiet / mono 22k | Clip 20-40 s (offset right) | Trimmed to 45 s | FP |
+|---|---|---|---|---|
+| 6 | 6/6 each | 6/6 (6/6) | 6/6 | 0 |
+| **8** | 6/6 each | 6/6 (6/6) | 6/6 | 0 |
+| 9 | 6/6 each | 6/6 (6/6) | 6/6 | 0 |
+
+The lowest segment score between two different songs was 9.4; matched copies scored 0.0 to 2.4.
+The clip offset was found within 0.1 s (20.06 s).
+
+Cost: about 39 ms per minute of audio (about 1,500 times real time), peak memory 9 MB with
+streaming decode. Stored: 4 bytes per item, about 114 KB of fingerprint per hour of audio, stored
+as hex (twice that in the database text), plus row overhead.
+
+Decisions:
+- **Keep:** Chromaprint fingerprints via `rusty-chromaprint` + `symphonia`, segment score limit
+  **6** (`[audio] max_segment_score`; well below the 9.4 lowest negative, leaving margin for
+  louder edits not in this set).
+- **Not benchmarked:** speed changes, pitch shifts, different masters or live versions; Opus and
+  other codecs that need the ffmpeg fallback.
+- **Subtitle-text hashes:** left for card 5 (text similarity), which builds the text sketches they
+  would reuse.

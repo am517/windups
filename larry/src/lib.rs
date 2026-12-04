@@ -2,6 +2,9 @@
 //! when enabled, its look-alike fingerprint (a hint that opens proposals, never merges).
 //! Daniel calls Larry when it stores an entry; Larry never decides what a file is.
 pub mod align;
+pub mod alookalike;
+pub mod audio;
+pub mod audiomatch;
 pub mod cli;
 pub mod fingerprint;
 pub mod hash;
@@ -30,6 +33,7 @@ pub struct Config {
     pub store: store::StoreCfg,
     pub image: image::ImageCfg,
     pub video: video::VideoCfg,
+    pub audio: audio::AudioCfg,
 }
 
 impl Config {

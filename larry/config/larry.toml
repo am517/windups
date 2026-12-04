@@ -74,3 +74,17 @@ min_overlap = 0.5
 [video.frame_distance]
 dhash = 10
 phash = 20
+
+# Audio fingerprints (Chromaprint algorithm, pure Rust) of audio files and of the audio track of
+# videos. Two fingerprints are aligned into similar segments, which gives the same audio, a clip
+# (with its offset) or a close edit. Decoding is pure Rust; the optional local ffmpeg is only a
+# fallback for codecs it cannot decode (for example Opus).
+[audio]
+enabled = true
+ffmpeg = ""
+ffmpeg_fallback = true
+# Segment score (0 = identical, 32 = unrelated) at or below which a matched segment counts.
+max_segment_score = 6.0
+coverage_match = 0.8
+coverage_close = 0.4
+same_duration_ratio = 0.9
