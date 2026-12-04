@@ -32,7 +32,7 @@ test = "jack/src/run/tests.rs::nothing_dropped_everything_explained"
 
 [[success_checks]]
 check = "no guesses: an unsettled choice is stored as not_identified with all candidates and a reason"
-test = "jack/src/decide.rs::acts_only_on_sure_information"
+test = "jack/src/decide/tests.rs::acts_only_on_sure_information"
 
 [[success_checks]]
 check = "only an id (from the file or a confirmed match) moves an entry to complete"
