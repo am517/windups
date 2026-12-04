@@ -482,6 +482,8 @@ page_size = 10
 unpickable = []
 # Exactly one merged entry above this is noted as a clear lead (the prompt still asks).
 confident_above = 0.90
+# Title similarity a source row needs before its year votes for the consensus year.
+year_vote_min = 0.90
 
 # Weights for the candidate score (normalized to sum to 1). Title similarity, year match
 # (filename or folder year, else the consensus source year), media type, how many sources

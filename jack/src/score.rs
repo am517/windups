@@ -101,8 +101,9 @@ fn year_of(m: &Meta) -> Option<String> {
 }
 
 /// The year most sources give for the file's title (ties: the earliest), when the file gives
-/// none. Only rows whose title matches the filename closely (0.90) vote.
-pub fn consensus_year(title: &str, found: &[(String, Meta)]) -> Option<String> {
+/// none. Only rows whose title matches the filename at least `min_title` vote
+/// (`[candidates] year_vote_min`, default 0.90).
+pub fn consensus_year(title: &str, found: &[(String, Meta)], min_title: f64) -> Option<String> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for (src, m) in found {
         if src == "embedded" {
@@ -113,7 +114,7 @@ pub fn consensus_year(title: &str, found: &[(String, Meta)]) -> Option<String> {
             .or(m.get("title"))
             .map(String::as_str)
             .unwrap_or("");
-        if crate::similarity::score(title, t) < 0.90 {
+        if crate::similarity::score(title, t) < min_title {
             continue;
         }
         if let Some(y) = year_of(m) {

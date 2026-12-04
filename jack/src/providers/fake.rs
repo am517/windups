@@ -1,4 +1,3 @@
-
 use super::*;
 /// Responds with the first route whose key is a substring of the URL; records calls.
 pub struct FakeHttp {

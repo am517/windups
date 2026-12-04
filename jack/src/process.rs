@@ -467,7 +467,13 @@ pub(crate) fn process(
         .get("show")
         .or(meta.get("title"))
         .map_or("", |t| t.as_str());
-    let list_anchor = anchor_for(title, path, guessed.as_ref(), &found);
+    let list_anchor = anchor_for(
+        title,
+        path,
+        guessed.as_ref(),
+        &found,
+        cfg.candidates.year_vote_min,
+    );
     hk.lists.push((
         file.clone(),
         crate::pick::list_scored(
@@ -514,7 +520,13 @@ pub(crate) fn process(
     // A pick prompt already showed the list: confirm the chosen entry, do not ask again.
     // The view-only review is only offered when no pick prompt was shown.
     let mut list = crate::pick::list_scored(
-        &anchor_for(title, path, guessed.as_ref(), &found),
+        &anchor_for(
+            title,
+            path,
+            guessed.as_ref(),
+            &found,
+            cfg.candidates.year_vote_min,
+        ),
         &found,
         &cfg.candidates.unpickable,
         &cfg.candidates.score,
@@ -717,7 +729,7 @@ pub(crate) fn pick(
         .filter(|t| !t.is_empty())
         .or_else(|| meta.get("show").or(meta.get("title")).cloned())
         .unwrap_or_default();
-    let anchor = anchor_for(&title, path, q, found);
+    let anchor = anchor_for(&title, path, q, found, cfg.candidates.year_vote_min);
     let mut list = crate::pick::list_scored(
         &anchor,
         found,
@@ -927,10 +939,11 @@ fn anchor_for(
     path: &Path,
     q: Option<&providers::Query>,
     found: &[(String, Meta)],
+    year_vote_min: f64,
 ) -> crate::score::Anchor {
     let q_year = q.and_then(|q| q.year.as_deref());
     let year = crate::score::file_year(path, q_year)
-        .or_else(|| crate::score::consensus_year(title, found));
+        .or_else(|| crate::score::consensus_year(title, found, year_vote_min));
     let kind = q.and_then(|q| {
         if q.kind.as_deref() == Some("tv") || (q.kind.is_none() && q.is_tv()) {
             Some("tv".into())

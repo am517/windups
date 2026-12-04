@@ -24,6 +24,8 @@ pub struct CandidatesCfg {
     pub page_size: usize,
     /// Weights of the candidate score.
     pub score: crate::score::ScoreWeights,
+    /// Title similarity a source row needs before its year votes in the consensus year.
+    pub year_vote_min: f64,
 }
 
 impl Default for CandidatesCfg {
@@ -34,6 +36,7 @@ impl Default for CandidatesCfg {
             per_source: 0,
             more: 5,
             unpickable: vec![],
+            year_vote_min: 0.90,
             confident_above: 0.90,
             page_size: 10,
             score: crate::score::ScoreWeights::default(),
@@ -137,7 +140,11 @@ pub fn list(query_title: &str, found: &[(String, Meta)]) -> List {
 pub fn list_without(query_title: &str, found: &[(String, Meta)], skip: &[String]) -> List {
     let anchor = crate::score::Anchor {
         title: query_title.to_string(),
-        year: crate::score::consensus_year(query_title, found),
+        year: crate::score::consensus_year(
+            query_title,
+            found,
+            CandidatesCfg::default().year_vote_min,
+        ),
         kind: None,
     };
     list_scored(&anchor, found, skip, &crate::score::ScoreWeights::default())
