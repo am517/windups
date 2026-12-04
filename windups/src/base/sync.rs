@@ -15,6 +15,13 @@ pub trait SyncTarget {
     /// Delivers one record (handoff JSON v1) under its stable id; `Ok` = acknowledged.
     fn send(&mut self, id: &str, record: &str) -> Result<(), SendError>;
 
+    /// Asks the peer what it supports. `Ok(None)` means the peer does not speak hello
+    /// (an older receiver): the sender then sends only the required core.
+    /// The default is no handshake.
+    fn hello(&mut self) -> Result<Option<super::handshake::Capabilities>, SendError> {
+        Ok(None)
+    }
+
     /// Delivers a batch; one result per record, in order. A target that acknowledges a whole
     /// batch at once overrides this. The default sends one by one and stops at the first
     /// unreachable, marking the rest unreachable too.

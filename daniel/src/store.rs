@@ -426,9 +426,21 @@ fn record_in(
             .or(meta.get("research_reason"))
             .or(meta.get("evidence"))
             .map_or("", |s| s.as_str());
-        windups::lifecycle::set(&tx, id, stage, "jack", why).map_err(|e| {
-            rusqlite::Error::ToSqlConversionFailure(Box::new(StepError(format!("lifecycle: {e}"))))
-        })?;
+        let known: bool = tx
+            .query_row(
+                "SELECT count(*) > 0 FROM lifecycle_states WHERE state = ?1",
+                [stage],
+                |r| r.get(0),
+            )
+            .map_err(|e| named("lifecycle_states", e))?;
+        // An unknown stage is not a reason to refuse the record; the raw value stays in raw_json.
+        if known {
+            windups::lifecycle::set(&tx, id, stage, "jack", why).map_err(|e| {
+                rusqlite::Error::ToSqlConversionFailure(Box::new(StepError(format!(
+                    "lifecycle: {e}"
+                ))))
+            })?;
+        }
         // when Jack last looked; Walter decides from this, the stage and the reason when to call again
         at(
             "media",

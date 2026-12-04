@@ -17,6 +17,41 @@ pub fn receive_batch(
         .collect())
 }
 
+/// What this catalog supports, for the sync handshake. Reasons are read from the catalog when
+/// it can be opened; otherwise the compiled list plus `other`. Unknown sender reasons are still
+/// stored (as `other`, with the raw text), so this list is informational.
+pub fn capabilities(store: &Store) -> windups::base::handshake::Capabilities {
+    let schema = windups::db::latest_version();
+    let reasons = known_reasons(store);
+    windups::base::handshake::local(schema, reasons)
+}
+
+fn known_reasons(store: &Store) -> Vec<String> {
+    let Ok(db) = crate::store::db_path(store.store) else {
+        return fallback_reasons();
+    };
+    let Ok(c) = windups::db::open(&db) else {
+        return fallback_reasons();
+    };
+    let Ok(mut st) = c.prepare("SELECT reason FROM unresolved_reasons ORDER BY reason") else {
+        return fallback_reasons();
+    };
+    st.query_map([], |r| r.get(0))
+        .and_then(|rows| rows.collect::<Result<Vec<String>, _>>())
+        .unwrap_or_else(|_| fallback_reasons())
+}
+
+fn fallback_reasons() -> Vec<String> {
+    let mut v: Vec<String> = windups::unresolved::Reason::ALL
+        .iter()
+        .map(|r| r.as_str().to_string())
+        .collect();
+    v.push(windups::unresolved::OTHER.into());
+    v.sort();
+    v.dedup();
+    v
+}
+
 /// One stderr line for a refused record: `refused <file>: <reason>`.
 pub fn refusal_message(json: &str, reason: &str) -> String {
     let label = serde_json::from_str::<serde_json::Value>(json)
@@ -340,5 +375,62 @@ mod tests {
             )
             .unwrap();
         assert_eq!(reason, "year_mismatch");
+        let raw: String = c
+            .query_row(
+                "SELECT raw_reason FROM unresolved WHERE status = 'open'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(raw, "year_mismatch");
+    }
+
+    #[test]
+    fn a_made_up_reason_and_an_extra_field_are_stored_not_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = StoreCfg {
+            enabled: true,
+            database: d.path().join("m.db").to_string_lossy().into(),
+            busy_timeout_secs: 1,
+            ..Default::default()
+        };
+        let mut dan = Store::new(&cfg);
+        dan.config.walter.enabled = false;
+        let (_, json) = movie(
+            d.path(),
+            "Maybe.mkv",
+            &[
+                ("kind", "movie"),
+                ("title", "Maybe"),
+                ("lifecycle", "not_identified"),
+                ("resolution", "unresolved"),
+                ("unresolved_reason", "totally_made_up"),
+                ("future_field", "kept"),
+            ],
+        );
+        let r = receive_batch(&dan, &[("jack-x", &json)]).unwrap();
+        assert!(
+            r[0].is_ok(),
+            "unknown reason/field should be stored: {:?}",
+            r[0]
+        );
+        let c = windups::db::open(&d.path().join("m.db")).unwrap();
+        let (stored, raw): (String, String) = c
+            .query_row(
+                "SELECT reason, raw_reason FROM unresolved WHERE status = 'open'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stored, "other");
+        assert_eq!(raw, "totally_made_up");
+        let raw_json: String = c
+            .query_row(
+                "SELECT raw_json FROM media WHERE status = 'chosen'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(raw_json.contains("future_field"), "{raw_json}");
     }
 }

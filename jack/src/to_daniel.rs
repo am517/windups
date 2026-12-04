@@ -23,6 +23,10 @@ impl<'a> ToDaniel<'a> {
 }
 
 impl SyncTarget for ToDaniel<'_> {
+    fn hello(&mut self) -> Result<Option<windups::base::handshake::Capabilities>, SendError> {
+        Ok(Some(daniel::receive::capabilities(&self.store)))
+    }
+
     fn send(&mut self, id: &str, record: &str) -> Result<(), SendError> {
         self.send_batch(&[(id, record)])
             .pop()

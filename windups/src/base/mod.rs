@@ -23,6 +23,7 @@ pub mod commands;
 pub mod config;
 pub mod events;
 pub mod flags;
+pub mod handshake;
 pub mod help;
 pub mod install;
 pub mod layout;

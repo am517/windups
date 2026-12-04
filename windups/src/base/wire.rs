@@ -3,6 +3,11 @@
 //! `{"v":1,"op":"sync","records":[{"id":"jack-…","record":"<handoff JSON v1>"}, …]}`
 //! answered by `{"v":1,"results":[{"id":"jack-…","ok":true,"detail":"…"}, …]}` (one per record,
 //! in order) or `{"v":1,"error":"…"}` when the whole batch can't be taken (e.g. no database).
+//!
+//! Handshake (see [`super::handshake`]): the sender may first ask `{"v":1,"op":"hello"}`.
+//! A receiver that knows it answers `{"v":1,"hello":{"protocol":1,"schema":16,"fields":[…],"reasons":[…]}}`.
+//! An older receiver answers `{"v":1,"error":"unsupported request …"}` (or `bad request` if it
+//! requires `records`). The sender treats that as an older peer and sends only the required core.
 //! A connection may carry several requests; frames over the configured limit are refused.
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -19,6 +24,8 @@ pub struct Rec {
 pub struct Request {
     pub v: u32,
     pub op: String,
+    /// Absent on a hello request.
+    #[serde(default)]
     pub records: Vec<Rec>,
 }
 
@@ -37,6 +44,9 @@ pub struct Response {
     pub results: Vec<Outcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Present when the request was `hello` and this receiver understands it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hello: Option<super::handshake::Capabilities>,
 }
 
 pub fn write_frame(w: &mut impl Write, body: &[u8]) -> std::io::Result<()> {
@@ -69,11 +79,25 @@ pub fn read_frame(r: &mut impl Read, max: usize) -> std::io::Result<Option<Vec<u
 pub type Handler<'a> =
     dyn FnMut(&[(&str, &str)]) -> Result<Vec<Result<String, String>>, String> + 'a;
 
+/// What a receiver reports when asked `hello`.
+pub type HelloFn<'a> = dyn FnMut() -> super::handshake::Capabilities + 'a;
+
 /// Answers every request on one connection until the peer hangs up.
+/// `hello` is `None` when this receiver does not offer a handshake (tests of an older peer).
 pub fn answer(
     stream: &mut (impl Read + Write),
     max: usize,
     handle: &mut Handler,
+) -> std::io::Result<()> {
+    answer_with_hello(stream, max, handle, None)
+}
+
+/// Like [`answer`], and answers `op: "hello"` with `hello`'s capabilities when provided.
+pub fn answer_with_hello(
+    stream: &mut (impl Read + Write),
+    max: usize,
+    handle: &mut Handler,
+    mut hello: Option<&mut HelloFn>,
 ) -> std::io::Result<()> {
     while let Some(body) = read_frame(stream, max)? {
         let resp = match serde_json::from_slice::<Request>(&body) {
@@ -81,6 +105,18 @@ pub fn answer(
                 v: VERSION,
                 error: Some(format!("bad request: {e}")),
                 ..Default::default()
+            },
+            Ok(q) if q.op == "hello" && q.v == VERSION => match hello.as_mut() {
+                Some(h) => Response {
+                    v: VERSION,
+                    hello: Some(h()),
+                    ..Default::default()
+                },
+                None => Response {
+                    v: VERSION,
+                    error: Some(format!("unsupported request v{} op {:?}", q.v, q.op)),
+                    ..Default::default()
+                },
             },
             Ok(q) if q.v != VERSION || q.op != "sync" => Response {
                 v: VERSION,
@@ -118,6 +154,7 @@ pub fn answer(
                             })
                             .collect(),
                         error: None,
+                        hello: None,
                     },
                 }
             }

@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/013_subtitle_judgement.sql"),
     include_str!("../schema/014_jack_unresolved_reasons.sql"),
     include_str!("../schema/015_unresolved_reasons_from_enum.sql"),
+    include_str!("../schema/016_unresolved_raw_reason.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with
@@ -89,7 +90,11 @@ mod tests {
         let n: i64 = c
             .query_row("SELECT count(*) FROM unresolved_reasons", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, crate::unresolved::Reason::ALL.len() as i64);
+        assert_eq!(
+            n,
+            crate::unresolved::Reason::ALL.len() as i64 + 1,
+            "plus the catalog bucket other"
+        );
         for col in [
             "language",
             "language_confidence",

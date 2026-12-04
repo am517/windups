@@ -51,6 +51,25 @@ impl SocketTarget {
 }
 
 impl SyncTarget for SocketTarget {
+    fn hello(&mut self) -> Result<Option<super::handshake::Capabilities>, SendError> {
+        let req = Request {
+            v: wire::VERSION,
+            op: "hello".into(),
+            records: vec![],
+        };
+        let body = serde_json::to_vec(&req).map_err(|e| SendError::Unreachable(e.to_string()))?;
+        match self.exchange(&body) {
+            Ok(resp) => {
+                if let Some(caps) = resp.hello {
+                    return Ok(Some(caps));
+                }
+                // Older receiver: unsupported op, or bad request because hello has no records.
+                Ok(None)
+            }
+            Err(e) => Err(SendError::Unreachable(e)),
+        }
+    }
+
     fn send(&mut self, id: &str, record: &str) -> Result<(), SendError> {
         self.send_batch(&[(id, record)])
             .pop()
@@ -135,5 +154,48 @@ mod tests {
             gone.send("a", "{}"),
             Err(SendError::Unreachable(_))
         ));
+    }
+
+    #[test]
+    fn hello_from_an_older_peer_is_no_handshake() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("old.sock");
+        let l = UnixListener::bind(&p).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut h = |_recs: &[(&str, &str)]| Ok(vec![]);
+            // No hello callback: same as an older receiver.
+            wire::answer(&mut s, 1 << 20, &mut h).unwrap();
+        });
+        let mut t = SocketTarget::new(p, Duration::from_secs(5), 1 << 20);
+        assert_eq!(t.hello().unwrap(), None);
+        drop(t);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn hello_from_a_matching_peer_reports_capabilities() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("new.sock");
+        let l = UnixListener::bind(&p).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut h = |_recs: &[(&str, &str)]| Ok(vec![]);
+            let mut hello =
+                || crate::base::handshake::local(16, vec!["year_mismatch".into(), "other".into()]);
+            wire::answer_with_hello(&mut s, 1 << 20, &mut h, Some(&mut hello)).unwrap();
+        });
+        let mut t = SocketTarget::new(p, Duration::from_secs(5), 1 << 20);
+        let caps = t.hello().unwrap().expect("matching peer answers hello");
+        assert_eq!(caps.protocol, 1);
+        assert_eq!(caps.schema, 16);
+        assert!(
+            caps.fields.iter().any(|f| f == "entry.*"),
+            "{:?}",
+            caps.fields
+        );
+        assert!(caps.reasons.iter().any(|r| r == "year_mismatch"));
+        drop(t);
+        server.join().unwrap();
     }
 }

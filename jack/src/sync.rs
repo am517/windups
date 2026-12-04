@@ -1,6 +1,14 @@
 //! Syncing Jack's archive to the database windup named in `[relationships] database`
 //! (legacy `[archive] sync_target` is still read when that field is empty).
 //! Records are sent in batches; each is marked synced only after its own acknowledgement.
+//!
+//! Handshake: the two windups are loosely coupled. Before records go out, the sender asks
+//! `op: "hello"`. The receiver replies with its protocol version, schema version, supported
+//! fields, and known reason codes. An older receiver that does not understand hello is treated
+//! as an older peer: only the required core is sent (`file`, `entry`, `from`, and entry
+//! `kind`, `title`, `year`, `lifecycle`, `resolution`). Optional fields are sent only when the
+//! peer lists them; dropped optional fields are noted in the sync report. The receiver does
+//! not refuse an unknown field or reason code. See `docs/sync_handshake.md`.
 use crate::archive::Archive;
 use windups::base::sync::SyncTarget;
 

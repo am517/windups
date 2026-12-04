@@ -41,7 +41,10 @@ pub fn serve(
             }
             Ok(results)
         };
-        if let Err(e) = windups::base::wire::answer(&mut s, max_frame, &mut h) {
+        let mut hello = || crate::receive::capabilities(store);
+        if let Err(e) =
+            windups::base::wire::answer_with_hello(&mut s, max_frame, &mut h, Some(&mut hello))
+        {
             eprintln!("daniel: connection: {e}");
         }
         left = left.map(|n| n - 1);

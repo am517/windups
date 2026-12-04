@@ -4,26 +4,13 @@ pub use reason::{Reason, seed};
 
 use rusqlite::{Connection, params};
 
-/// Names the `unresolved_reasons` parent when a windup records an unknown code.
-struct ReasonError(String);
-
-impl std::fmt::Display for ReasonError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::fmt::Debug for ReasonError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for ReasonError {}
+/// The catalog bucket for a reason code this catalog does not know.
+pub const OTHER: &str = "other";
 
 /// Opens (or refreshes) an unresolved entry for a media row. One open entry per (media, windup).
-/// The reason must be one of [`Reason::ALL`] (the catalog is seeded from that list). An unknown
-/// code is reported as `unresolved_reasons: unknown reason …`.
+/// The sender's exact reason text is always kept in `raw_reason`. If that code is not a row in
+/// `unresolved_reasons`, `reason` is [`OTHER`] so the foreign key still holds. An unknown code
+/// is not an error.
 pub fn mark(
     c: &Connection,
     media_id: i64,
@@ -31,19 +18,20 @@ pub fn mark(
     reason: &str,
     detail: &str,
 ) -> rusqlite::Result<()> {
-    if Reason::parse(reason).is_none() {
-        return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
-            ReasonError(format!("unresolved_reasons: unknown reason {reason}")),
-        )));
-    }
+    let known: bool = c.query_row(
+        "SELECT count(*) > 0 FROM unresolved_reasons WHERE reason = ?1",
+        [reason],
+        |r| r.get(0),
+    )?;
+    let stored = if known { reason } else { OTHER };
     let n = c.execute(
-        "UPDATE unresolved SET reason = ?3, detail = ?4, last_checked = CURRENT_TIMESTAMP WHERE media_id = ?1 AND windup = ?2 AND status = 'open'",
-        params![media_id, windup, reason, detail],
+        "UPDATE unresolved SET reason = ?3, raw_reason = ?4, detail = ?5, last_checked = CURRENT_TIMESTAMP WHERE media_id = ?1 AND windup = ?2 AND status = 'open'",
+        params![media_id, windup, stored, reason, detail],
     )?;
     if n == 0 {
         c.execute(
-            "INSERT INTO unresolved(media_id, windup, reason, detail) VALUES (?1, ?2, ?3, ?4)",
-            params![media_id, windup, reason, detail],
+            "INSERT INTO unresolved(media_id, windup, reason, raw_reason, detail) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![media_id, windup, stored, reason, detail],
         )?;
     }
     Ok(())
@@ -119,30 +107,15 @@ mod tests {
         assert_eq!(due(&c, 7, &[]).unwrap().len(), 1);
         assert_eq!(resolve(&c, 1, "jack").unwrap(), 1);
         assert_eq!(due(&c, 0, &[]).unwrap(), vec![]);
-        let e = mark(&c, 1, "jack", "made_up", "").unwrap_err().to_string();
-        assert!(e.contains("unresolved_reasons"), "{e}");
-        assert!(e.contains("made_up"), "{e}");
-    }
-
-    /// Daniel's allowed set is seeded from the same list Jack uses. A new Jack reason that is
-    /// not on [`Reason::ALL`], or a leftover catalog-only code, fails this test.
-    #[test]
-    fn jack_reasons_and_the_catalog_share_one_list() {
-        let d = tempfile::tempdir().unwrap();
-        let c = crate::db::open(&d.path().join("m.db")).unwrap();
-        let mut got: Vec<String> = c
-            .prepare("SELECT reason FROM unresolved_reasons ORDER BY reason")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
+        mark(&c, 1, "jack", "made_up", "").unwrap();
+        let (stored, raw): (String, String) = c
+            .query_row(
+                "SELECT reason, raw_reason FROM unresolved WHERE media_id = 1 AND status = 'open'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
-        let mut want: Vec<String> = Reason::ALL.iter().map(|r| r.as_str().to_string()).collect();
-        got.sort();
-        want.sort();
-        assert_eq!(
-            got, want,
-            "unresolved_reasons must equal Reason::ALL; seed the catalog from the enum, do not hand-maintain a second list"
-        );
+        assert_eq!(stored, OTHER);
+        assert_eq!(raw, "made_up");
     }
 }

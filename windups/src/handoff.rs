@@ -21,9 +21,12 @@ pub struct Handoff {
     pub file: PathBuf,
     /// The chosen, verified entry (including `lifecycle` and the reasons for it).
     pub entry: Fields,
-    /// Every source's answer, kept whole (source name, its fields).
+    /// Every source's answer, kept whole (source name, its fields). Optional on the wire:
+    /// an older peer may receive a record without it.
+    #[serde(default)]
     pub candidates: Vec<(String, Fields)>,
     /// Disagreements the handing windup found between sources (it verifies; Daniel only records).
+    #[serde(default)]
     pub conflicts: Vec<Conflict>,
     /// Who hands it over (e.g. "jack").
     pub from: String,
