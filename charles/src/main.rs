@@ -74,8 +74,12 @@ fn run(args: &[String]) -> i32 {
         }
     };
     match charles::search::plan(&cfg, &query, &charles::search::HttpInstance) {
-        Ok(p) => match charles::search::execute(&p, flags.dry_run, &charles::search::SystemBrowser)
-        {
+        Ok(p) => match charles::search::execute(
+            &p,
+            flags.dry_run,
+            &charles::search::SystemBrowser,
+            std::time::Duration::from_secs(cfg.search.request_timeout_secs.max(1)),
+        ) {
             Ok(text) => {
                 print!("{text}");
                 0

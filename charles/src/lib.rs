@@ -4,4 +4,5 @@
 pub mod config;
 pub mod search;
 
+/// Charles's profile (`PROFILE.toml`).
 pub const PROFILE: &str = include_str!("../PROFILE.toml");

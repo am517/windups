@@ -10,6 +10,8 @@ prefer = "searxng"
 searxng_url = ""
 # Milliseconds to wait for the local instance to answer.
 timeout_ms = 800
+# Seconds to wait for a SearXNG search response.
+request_timeout_secs = 15
 # URL opened in the user's browser. {query} is replaced with the percent-encoded query.
 # Empty = do not pick a search engine; open the browser and print the query.
 browser_search_url = ""

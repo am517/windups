@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Debug, Clone, PartialEq)]
+/// The local speech-to-text command Olivia would run. Models are never downloaded.
 pub struct Plan {
     pub binary: String,
     pub args: Vec<String>,

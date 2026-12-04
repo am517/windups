@@ -4,6 +4,7 @@ use std::path::Path;
 
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
+/// Charles's settings: shipped defaults overlaid by the user's file.
 pub struct Config {
     pub search: SearchCfg,
     pub files: FilesCfg,
@@ -11,12 +12,15 @@ pub struct Config {
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(default)]
+/// How Charles chooses between a local SearXNG and the user's browser.
 pub struct SearchCfg {
     /// `searxng` (default) or `browser`.
     pub prefer: String,
     /// Local SearXNG base URL. Empty = not configured.
     pub searxng_url: String,
     pub timeout_ms: u64,
+    /// Seconds to wait for a SearXNG search response.
+    pub request_timeout_secs: u64,
     /// Optional browser URL template with `{query}`.
     pub browser_search_url: String,
 }
@@ -27,6 +31,7 @@ impl Default for SearchCfg {
             prefer: "searxng".into(),
             searxng_url: String::new(),
             timeout_ms: 800,
+            request_timeout_secs: 15,
             browser_search_url: String::new(),
         }
     }

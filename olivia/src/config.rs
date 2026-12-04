@@ -5,6 +5,7 @@ use std::path::Path;
 
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
+/// Olivia's settings: shipped defaults overlaid by the user's file.
 pub struct Config {
     pub models: ModelsCfg,
     pub speakers: SpeakersCfg,

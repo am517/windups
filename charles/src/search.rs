@@ -184,7 +184,12 @@ impl Browser for SystemBrowser {
 }
 
 /// Carry out a plan. `dry_run` only describes it.
-pub fn execute(plan: &Plan, dry_run: bool, browser: &dyn Browser) -> Result<String, String> {
+pub fn execute(
+    plan: &Plan,
+    dry_run: bool,
+    browser: &dyn Browser,
+    request_timeout: Duration,
+) -> Result<String, String> {
     if dry_run {
         return Ok(describe(plan, true));
     }
@@ -192,7 +197,7 @@ pub fn execute(plan: &Plan, dry_run: bool, browser: &dyn Browser) -> Result<Stri
         Route::Searxng { base } => {
             let url = format!("{base}/search?q={}&format=json", encode_query(&plan.query));
             let agent = ureq::Agent::config_builder()
-                .timeout_global(Some(Duration::from_secs(15)))
+                .timeout_global(Some(request_timeout))
                 .build()
                 .new_agent();
             let mut resp = agent
@@ -303,7 +308,7 @@ mod tests {
             why: "test".into(),
         };
         let log = BrowserLog(std::cell::RefCell::new(Vec::new()));
-        let text = execute(&p, true, &log).unwrap();
+        let text = execute(&p, true, &log, Duration::from_secs(15)).unwrap();
         assert!(text.starts_with("dry run:"));
         assert!(log.0.borrow().is_empty());
     }

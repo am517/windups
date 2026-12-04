@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
+/// Kate's settings: shipped defaults overlaid by the user's file.
 pub struct Config {
     pub archive: ArchiveCfg,
     pub embed: EmbedCfg,
@@ -11,6 +12,7 @@ pub struct Config {
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(default)]
+/// Where archived JPEG XL files go, and which local encoder writes them.
 pub struct ArchiveCfg {
     /// Empty = `<kate data folder>/archive/`.
     pub dir: String,
