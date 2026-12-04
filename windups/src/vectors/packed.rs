@@ -52,8 +52,6 @@ impl PackedIndex {
     /// dimension. Empty input is allowed (`dim` is 0).
     ///
     /// If `cfg.normalize` is set (the default), each row is unit-normalized.
-    /// If `cfg.prefilter` is not `"off"`, this returns an error: int8 and
-    /// binary prefilters are not built yet.
     pub fn build(
         cfg: &SearchCfg,
         rows: impl IntoIterator<Item = (VectorKey, Vec<f32>)>,
@@ -383,7 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn wrong_dimensions_and_unknown_prefilter_are_refused() {
+    fn wrong_dimensions_are_refused() {
         let err = PackedIndex::build(
             &cfg(),
             vec![
@@ -393,10 +391,6 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("expected 2"), "{err}");
-        let mut cfg = cfg();
-        cfg.prefilter = "binary".into();
-        let err = PackedIndex::build(&cfg, rows()).unwrap_err();
-        assert!(err.contains("prefilter"), "{err}");
         let index = PackedIndex::build(&SearchCfg::default(), rows()).unwrap();
         assert!(index.search(&[1.0], 1).is_err());
     }

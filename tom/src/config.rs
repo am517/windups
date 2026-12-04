@@ -95,7 +95,6 @@ mod tests {
         );
         assert_eq!(c.search.top_k, 10);
         assert!(c.search.normalize && c.search.cache);
-        assert_eq!(c.search.prefilter, "off");
         assert!(c.search.check().is_ok());
     }
 }

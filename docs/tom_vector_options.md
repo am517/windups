@@ -1,11 +1,12 @@
 # Tom's vector search options
 
-**Recommendation:** do not pick a third-party vector library yet. Tom now
-keeps an exact packed flat scan: vectors for one model and version are loaded
-once, unit-normalized, and searched with a portable (LLVM-vectorized) dot
-product. An int8 or binary prefilter is a documented next step, off by default
-and not built yet. The first later library, if one is needed, is sqlite-vec.
-Skip Faiss, LanceDB, and instant-distance.
+**Recommendation:** do not pick a third-party vector library yet. The exact
+packed flat scan now lives in `windups::vectors` and is used by both Tom and
+Daniel: vectors for one model and version are loaded once, unit-normalized,
+and searched with a portable (LLVM-vectorized) dot product. A sign-bit
+binary prefilter was built and measured, then dropped: it is fast, but
+recall@10 is too low for meaning search. The first later library, if one is
+needed, is still sqlite-vec. Skip Faiss, LanceDB, and instant-distance.
 
 ## Do we still need to pick a library?
 
@@ -15,9 +16,9 @@ Search already works:
 - Vectors are little-endian f32 blobs in the shared `embeddings` table, keyed
   by model id and version. A search never mixes models or versions, so it only
   scans one space.
-- `windups::vectors::search` and Daniel's chunk search still walk those rows
-  and rank them by cosine on every query. Tom's packed index is the path for
-  Tom (the bake-off scorer, and later his own searches).
+- `windups::vectors::search` and Daniel's chunk search use that same packed
+  matrix. A search packs the rows for one model and version once and reuses
+  them until the database changes.
 - The schema comment already says sqlite-vec can index the same blobs later
   without a schema change.
 
@@ -52,16 +53,13 @@ comfortable. A normal computer is fine through 100k f32, and can hold 1M int8.
 
 ## What Tom builds now
 
-`tom/src/index.rs` packs one model-and-version into a single `f32` matrix.
-`tom/src/dot.rs` is a portable eight-accumulator inner product (no extra
-crate, no architecture-specific code). Settings live in `[search]` in
-`tom.toml`:
+The packed index lives in `windups/src/vectors/` (`packed.rs`, `dot.rs`).
+Tom and Daniel both call it; Daniel does not depend on the Tom crate.
+Settings live in `[search]` in `tom.toml`:
 
 - `top_k` (default 10)
 - `normalize` (default true): unit-normalize on load so a search is a dot
 - `cache` (default true): reuse the packed matrix on the next query
-- `prefilter` (default `"off"`): `"binary"` and `"int8"` are reserved and
-  refused until that prefilter plus an f32 rescore is built
 
 The catalog blobs are not changed. A memory-mapped cache file was skipped: it
 needs a file format and a crate or unsafe mmap, and the in-memory matrix is
@@ -101,12 +99,14 @@ Reading that:
 
 - 10k is instant even with the current blob-decoding path.
 - 100k is fine on a computer once the matrix is already in memory (tens of
-  milliseconds). Today's per-query blob decode (Daniel and `windups::vectors`)
-  is the slow path (~0.12 s at 1024-d), not the lack of an ANN library.
+  milliseconds). The older per-query blob decode (~0.12 s at 1024-d) was the
+  slow path, not the lack of an ANN library; Tom and Daniel now share the
+  packed scan.
 - 1M f32 exact search is too slow to feel instant (~0.5 s with AVX2 at
-  1024-d, worse on a phone). A binary prefilter (15 ms here) plus a short
-  f32 rescore, or int8 with a real SIMD kernel, is the first fix. An
-  approximate index is only needed if that is still too slow.
+  1024-d, worse on a phone). A sign-bit prefilter looks fast in isolation,
+  but see below: it was measured and dropped. An approximate index or a
+  better-quantized scan is only needed if a real library still misses the
+  budget.
 
 ### Before and after, in Tom
 
@@ -130,8 +130,32 @@ packed unit-vector index, already loaded. Rankings agreed in every run.
 The packed path is about two times faster than the older in-memory cosine
 once loaded. It is still slower than the earlier explicit-AVX2 prototype,
 because the shipped kernel stays portable. 100k is interactive on a computer.
-1M f32 is still not instant; that is why the prefilter remains a next step,
-not a default.
+1M f32 is still not instant.
+
+### Binary prefilter (built, measured, dropped)
+
+A sign-bit Hamming shortlist plus an exact f32 rescore of N = 20 × k was
+built behind `prefilter = "binary"`. On 2026-12-04, a release `tom
+bench-search` (ten queries, k=10, 1024-d, 8-core x86_64) compared it to the
+exact packed scan. "Clustered" uses 64 centroids with 0.15 noise, then
+unit-normalizes.
+
+| Count | Sample | Exact packed | Binary | Recall@10 |
+| ----: | ------ | -----------: | -----: | --------: |
+| 100k  | random | 71.8 ms | 1.56 ms | 0.600 |
+| 100k  | clustered | 71.2 ms | 1.54 ms | 0.650 |
+| 1M    | random | 732 ms | 27.5 ms | 0.400 |
+| 1M    | clustered | 683 ms | 39.5 ms | 0.540 |
+
+Raising the shortlist to 80× and 200× on 100k clustered improved recall to
+0.890 and 0.950, still missing true top-10 hits, for only a small extra
+cost. Speed is real (~25–45×), but meaning search has to retrieve the right
+passage. Missing a third to half of the exact top-10 at the default
+shortlist is not acceptable, and even a 200× shortlist is not safe enough
+to leave in the tree as a switch someone might turn on. The prefilter was
+removed. If a later library is large and slow on a phone, try a method
+measured on real embeddings (for example int8, or binary codes from a model
+trained for them), not this raw sign-bit pass.
 
 ## Options
 
@@ -150,7 +174,7 @@ or support to China and it does not phone home.
 - **Speed:** as in the `tom bench-search` table. Exact results. Rebuilding
   the index after a new vector is an append-and-rebuild of that model
   version's matrix (the cache can be invalidated).
-- **Build size:** a few hundred lines in the `tom` crate; no new dependency.
+- **Build size:** a few hundred lines in `windups::vectors`; no new dependency.
 - **C/C++:** none.
 - **Maintenance:** we own it. Tests check that rankings match a cosine scan
   and that a second load reuses the matrix.
@@ -222,17 +246,15 @@ itself. Skip it.
 
 ## Recommendation
 
-Stay with the exact flat scan. Tom now does (1) and (2): a packed matrix per
-model and version, unit vectors (or precomputed norms if `normalize` is off),
-and a portable dot product. `[search] prefilter` is reserved for (3) but
-defaults to off and is not built yet.
+Stay with the exact flat scan. The packed matrix, unit vectors (or
+precomputed norms if `normalize` is off), and portable dot product now live
+in `windups::vectors`, and both Tom and Daniel use them. The sign-bit
+binary prefilter was tried and dropped (recall@10 too low; numbers above).
 
-Next, if a real library misses an interactive budget on a phone: add int8
-and/or a binary prefilter with an f32 rescore of the shortlist. Measure
-accuracy and CPU/storage cost on real-ish samples before keeping either. A
-memory-mapped cache file is worth it only if the in-memory matrix does not
-fit. `windups::vectors` and Daniel's chunk search should later use the same
-packed scan (or call Tom) so they do not keep decoding blobs on every query.
+A memory-mapped cache file is worth it only if the in-memory matrix does not
+fit. If a real library later misses an interactive budget on a phone,
+measure a better-quantized scan or an ANN on real embeddings before adding
+one.
 
 Revisit sqlite-vec when the set no longer fits in memory or a SQL-side scan
 is clearly simpler. Revisit hnsw_rs (or usearch, if the toolchain allows) only

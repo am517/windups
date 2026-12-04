@@ -34,6 +34,3 @@ top_k = 10
 normalize = true
 # Keep one packed matrix per model and version, and reuse it on the next query.
 cache = true
-# Exact f32 scan. "binary" and "int8" are reserved for a later prefilter plus
-# f32 rescore; they are not built yet.
-prefilter = "off"

@@ -167,7 +167,7 @@ fn hits_match(a: &[index::Hit], b: &[index::Hit]) -> bool {
         .all(|(x, y)| x.key == y.key && (x.score - y.score).abs() < 1e-5)
 }
 
-/// Build random rows and time both paths. `cfg` controls normalize/prefilter.
+/// Build random rows and time both paths. `cfg` controls normalize and cache.
 pub fn run_report(
     cfg: &SearchCfg,
     count: usize,
