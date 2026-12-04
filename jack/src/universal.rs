@@ -59,7 +59,12 @@ impl Jack {
 pub fn sync_with(a: &mut Archive, cfg: &Config) -> String {
     let line = match crate::sync::connect(&cfg.archive, &cfg.store, &cfg.relationships) {
         Ok(mut c) => {
-            let mut line = crate::sync::report(a, c.target.as_deref_mut(), cfg.archive.sync_batch, cfg.archive.refusal_notes);
+            let mut line = crate::sync::report(
+                a,
+                c.target.as_deref_mut(),
+                cfg.archive.sync_batch,
+                cfg.archive.refusal_notes,
+            );
             if let Some(n) = c.notice {
                 line = format!("{n}; {line}");
             }
@@ -106,11 +111,14 @@ impl Windup for Jack {
         let (all, left) = self.archive.counts()?;
         let a = &self.cfg.archive;
         let target = crate::sync::status_target(a, &self.cfg.store, &self.cfg.relationships);
-        let mut out = format!(
-            "records: {all} kept, {left} not yet synced (sync target: {target})\n"
-        );
+        let mut out =
+            format!("records: {all} kept, {left} not yet synced (sync target: {target})\n");
         for (file, reason) in self.archive.refusals()? {
-            let file = if file.is_empty() { "unknown file".into() } else { file };
+            let file = if file.is_empty() {
+                "unknown file".into()
+            } else {
+                file
+            };
             out.push_str(&format!("  refused: {file} - {reason}\n"));
         }
         Ok(out)
@@ -203,8 +211,13 @@ fn quiet_not_ours(l: &Layout, notes: Vec<String>) -> Vec<String> {
             if marker.exists() {
                 continue;
             }
-            let _ = std::fs::write(&marker, format!("{n}
-"));
+            let _ = std::fs::write(
+                &marker,
+                format!(
+                    "{n}
+"
+                ),
+            );
         }
         out.push(n);
     }

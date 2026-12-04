@@ -134,6 +134,13 @@ original_episode_title = "ORIGINAL_EPISODE_TITLE"
 # wikidata, tvmaze, itunes and youtube run after the others and reuse the ids they found.
 order = ["tmdb", "thetvdb", "omdb", "wikidata", "tvmaze", "itunes", "youtube"]
 
+# Seconds allowed for one source (all of its requests share this budget). 0 = no limit.
+# Sources are queried at the same time (std threads); a run waits for the slowest source.
+# DECIDED (2026-12-03).
+source_timeout_secs = 20
+# Optional per-source overrides, e.g. wikidata = 30.
+# source_timeouts = { wikidata = 30 }
+
 # Main language (2 letters).
 language = "en"
 
@@ -216,11 +223,17 @@ base_url = "https://www.omdbapi.com/"
 
 [providers.wikidata]
 
-# Cross-ids, title, year, director and description. Looked up only by a known id.
-# Labels use `language`, then `fallback_language`.
+# Cross-ids, title, year, director and description. A known id is looked up directly.
+# A title search uses CirrusSearch with a P31 film/TV filter (`haswbstatement:P31=…`),
+# then a SPARQL P31/P279* check, then one entity request for those hits (including P345,
+# the IMDb id used to merge). Labels use `language`, then `fallback_language`.
+# DECIDED (2026-12-03).
 base_url = "https://www.wikidata.org/w/api.php"
 language = "en"
 fallback_language = "en"
+sparql_url = "https://query.wikidata.org/sparql"
+# film, TV series, TV episode, miniseries, TV film, animated film, documentary film.
+film_tv_classes = ["Q11424", "Q5398426", "Q21191270", "Q1259759", "Q506240", "Q202866", "Q93204"]
 
 [providers.wikipedia]
 
@@ -446,28 +459,40 @@ stale_after_days = 7
 # Extra words for `jack talk`, e.g. backup = ["stash"]
 
 [candidates]
-# When sources agree, the candidate list is view-only ("Sources agree; showing for review").
-# When they disagree, Jack asks you to pick a number (at most one per source; numbers may
-# be separated by spaces, commas, or both; Enter for none). `--dry-run` uses the same
-# prompts and only skips writing. `--pick "1 6"` or `--pick 5,23` gives the picks without
-# a prompt. Ask on a terminal only (never in a pipe or for another windup).
-# After a user pick, a review list shows only the picked or agreeing rows ("Your picks and
-# agreeing sources; showing for review"), marked as a user pick and scored 1.00. A user
-# pick plus agreeing ids beats the file's year and date; the earliest-year rule still applies.
+# One combined, paged list. The top `page_size` entries are shown; "more" shows the next page.
+# Details (cross-ids, director, description) are fetched only for the page on screen, and for
+# the picked entry. `--dry-run` uses the same prompts and only skips writing. `--pick "1 6"`
+# or `--pick 5,23` gives the picks without a prompt. Ask on a terminal only (never in a pipe
+# or for another windup). The per-file report records the pick, not a yes/no question.
+# Prompt wording is honest: "Sources disagree" only when there is a real conflict. With one
+# clearly best merged multi-source entry that matches the filename: "Best match: #1 (3 sources
+# agree). Pick a number, Enter to keep #1, or type more to see the next 10." Still asks; Enter
+# never keeps a match that goes against the filename.
+# After a user pick, a review list shows only the picked entry, marked as a user pick.
 # If sources share an id but list different years, the earliest year is kept; later years
-# are notes, not conflicts, and there is no prompt for a year-only disagreement.
-# The list has a blank line between service groups and between entries.
+# are notes, not conflicts.
+# DECIDED (2026-12-03).
 ask = true
-# Keep at most this many hits from each source's title search (TMDB, TheTVDB, OMDb, Wikidata,
-# and others). `--limit N` changes it for one run; "more" at the prompt searches again with
-# `more` extra per source. DECIDED (2026-12-03): default 5.
-# DECIDED (2026-12-03, redesign): 0 means no cap. Each source contributes one full page.
+# Keep at most this many hits from each source's title search. 0 means no cap (one full page
+# from each source). `--limit N` changes it for one run.
 per_source = 0
 more = 5
+page_size = 10
 # Left out of the list. Empty: every source that returned a hit is shown (do not limit the sources).
 unpickable = []
-# Exactly one merged entry above this: Jack says he is more confident, and still asks.
+# Exactly one merged entry above this is noted as a clear lead (the prompt still asks).
 confident_above = 0.90
+
+# Weights for the candidate score (normalized to sum to 1). Title similarity, year match
+# (filename or folder year, else the consensus source year), media type, how many sources
+# agree, and how many ids the entry has. A title-only, yearless, single-source item cannot
+# tie a merged multi-source match whose year agrees with the file. DECIDED (2026-12-03).
+[candidates.score]
+title = 0.50
+year = 0.20
+media_type = 0.10
+sources = 0.12
+ids = 0.08
 
 [embedded]
 # Read the file's own metadata first; it is the truth for facts (not wording) and is kept as

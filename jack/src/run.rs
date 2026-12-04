@@ -716,9 +716,13 @@ mod tests {
             "{out}"
         );
         assert!(
-            quiet.calls.borrow().is_empty(),
+            quiet
+                .calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty(),
             "no network: {:?}",
-            quiet.calls.borrow()
+            quiet.calls.lock().unwrap_or_else(|e| e.into_inner())
         );
     }
 
@@ -756,7 +760,7 @@ mod tests {
         ]);
         let (out, _, _) = run(&c, &h).unwrap();
         assert_eq!(fs::read(&file).unwrap(), bytes, "the file changed: {out}");
-        let calls = h.calls.borrow().clone();
+        let calls = h.calls.lock().unwrap_or_else(|e| e.into_inner()).clone();
         (out, calls, bytes)
     }
 
@@ -902,7 +906,7 @@ mod tests {
         let first = cli(&[file.to_str().unwrap(), "--config", cfg.to_str().unwrap()]);
         let (before, _, _) = run(&first, &h).unwrap();
         assert!(!before.contains("identified: Mountain"), "{before}");
-        h.calls.borrow_mut().clear();
+        h.calls.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let c = cli(&[
             file.to_str().unwrap(),
             "--config",
@@ -922,7 +926,7 @@ mod tests {
         for bad in ["imdb_id tt0388795", "tmdb_id 142", "year 2018"] {
             assert!(out.contains(bad), "{bad} not reported: {out}");
         }
-        let calls = h.calls.borrow();
+        let calls = h.calls.lock().unwrap_or_else(|e| e.into_inner());
         assert!(
             !calls
                 .iter()
@@ -997,8 +1001,15 @@ mod tests {
     fn candidates_are_listed_once_by_source_and_picks_settle_the_match() {
         let (out, _) = picks_run(&[], &picks_http());
         assert!(out.contains("candidates (pick with --pick"), "{out}");
-        assert_eq!(out.matches("1. Mountain (2017)").count(), 1, "listed once: {out}");
-        assert!(!out.contains("tmdb:\n"), "one combined list, no source headers: {out}");
+        assert_eq!(
+            out.matches("1. Mountain (2017)").count(),
+            1,
+            "listed once: {out}"
+        );
+        assert!(
+            !out.contains("tmdb:\n"),
+            "one combined list, no source headers: {out}"
+        );
         // the search list is capped by [candidates] per_source
         assert!(!out.contains("Mountain Three"), "{out}");
         assert!(!out.contains("identified:"), "{out}");
@@ -1010,10 +1021,16 @@ mod tests {
     #[test]
     fn a_picked_search_hit_is_fetched_in_full_before_it_counts() {
         let h = picks_http();
-        let (out, _) = picks_run(&["--pick", "3"], &h);
+        let (out, _) = picks_run(&["--pick", "2"], &h);
         assert!(out.contains("identified: Mountain Men (2017)"), "{out}");
         assert!(out.contains("full details fetched"), "{out}");
-        assert!(h.calls.borrow().iter().any(|c| c.contains("/movie/7?")));
+        assert!(
+            h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("/movie/7?"))
+        );
         // --limit lists more; a pick whose details can't be fetched is reported, nothing guessed
         let (out, _) = picks_run(&["--limit", "3", "--pick", "4"], &picks_http());
         assert!(out.contains("Mountain Three"), "{out}");
@@ -1025,7 +1042,7 @@ mod tests {
     }
 
     #[test]
-    fn more_at_the_prompt_searches_again_with_more_results() {
+    fn more_at_the_prompt_shows_the_next_page() {
         let h = picks_http();
         let mut cfg = config::load(None).unwrap();
         cfg.providers.order = vec!["tmdb".into(), "thetvdb".into()];
@@ -1033,7 +1050,8 @@ mod tests {
         cfg.providers.tmdb.base_url = "http://tmdb".into();
         cfg.providers.thetvdb.api_key = "k".into();
         cfg.providers.thetvdb.base_url = "http://tvdb".into();
-        cfg.candidates.per_source = 2;
+        cfg.candidates.per_source = 0;
+        cfg.candidates.page_size = 2;
         let q = providers::Query {
             title: "Mountain".into(),
             year: Some("2017".into()),
@@ -1043,34 +1061,34 @@ mod tests {
         let (mut meta, mut found) =
             crate::fetch::fetch_from(&q, &cfg, &h, &mut String::new(), &[], None).unwrap();
         assert!(
-            !found
+            found
                 .iter()
                 .any(|(_, m)| m.get("title").is_some_and(|t| t == "Mountain Three"))
         );
-        let mut answers = vec!["2".to_string(), "more".to_string(), "y".to_string()];
+        // pop order: first "more" (next page), then pick entry 1 (the 2017 film)
+        let mut answers = vec!["1".to_string(), "more".to_string()];
         let mut read = || answers.pop().unwrap();
         let mut out = String::new();
         let picked = crate::process::pick(
             &cfg,
             &mut meta,
             &mut found,
-            Some(&q),
+            crate::process::PickAsk {
+                path: std::path::Path::new("Mountain.2017.mp4"),
+                query: Some(&q),
+                disagree: true,
+                prompt: Some(&mut read),
+            },
             &h,
-            Some(&mut read),
             &mut out,
         );
         assert!(
-            out.contains("searched again with up to 7 results per source"),
+            out.contains("picked: more") && out.contains("picked: 1"),
             "{out}"
-        );
-        assert!(
-            found
-                .iter()
-                .any(|(_, m)| m.get("title").is_some_and(|t| t == "Mountain Three"))
         );
         assert!(picked.settled, "{out}");
         assert_eq!(meta.get("title").map(String::as_str), Some("Mountain"));
-        assert_eq!(meta.get("year").map(String::as_str), Some("2005"));
+        assert_eq!(meta.get("year").map(String::as_str), Some("2017"));
     }
 
     #[test]
@@ -1082,12 +1100,17 @@ mod tests {
         let entries = c["entries"].as_array().unwrap();
         assert_eq!(entries[0]["n"], 1);
         assert!(
-            entries[0]["text"].as_str().unwrap().starts_with("Mountain (2017)"),
+            entries[0]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("Mountain (2017)"),
             "{entries:?}"
         );
-        assert!(entries.iter().any(|e| e["sources"]
-            .as_array()
-            .is_some_and(|s| s.iter().any(|x| x == "thetvdb"))));
+        assert!(entries.iter().any(|e| {
+            e["sources"]
+                .as_array()
+                .is_some_and(|s| s.iter().any(|x| x == "thetvdb"))
+        }));
         assert!(c["not_found"].is_array());
         // another windup gets the list, never a prompt or the text list
         assert!(!printed.contains("pick with --pick"));
@@ -1205,7 +1228,7 @@ mod tests {
         .unwrap();
         assert_eq!(failed, 0, "a trusted id is enough: {out}");
         assert!(out.contains("dry run: changed nothing"), "{out}");
-        let calls = h.calls.borrow().clone();
+        let calls = h.calls.lock().unwrap_or_else(|e| e.into_inner()).clone();
         assert!(
             calls.iter().any(|c| c.contains("/find/27498")),
             "tmdb was not asked about the tvdb id: {calls:?}"
@@ -1392,15 +1415,20 @@ mod tests {
         ]);
         let (out, _, _) = run(&c, &h).unwrap();
         assert!(
-            !h.calls.borrow().iter().any(|c| c.contains("/movie/142") && c.contains("find")),
+            !h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("/movie/142") && c.contains("find")),
             "{:?}",
-            h.calls.borrow()
+            h.calls.lock().unwrap_or_else(|e| e.into_inner())
         );
         assert!(out.contains("picked:"), "{out}");
         assert!(out.contains("identified: Mountain (2017)"), "{out}");
         assert!(!out.contains("identified: Mountain (2018)"), "{out}");
         assert!(!out.contains("keeping the file's value"), "{out}");
-        let attention = out.matches("need attention").count() + out.matches("needs attention").count();
+        let attention =
+            out.matches("need attention").count() + out.matches("needs attention").count();
         assert!(attention <= 1, "duplicate attention: {out}");
     }
 }

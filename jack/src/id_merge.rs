@@ -67,7 +67,8 @@ pub(crate) fn merge_rounds(items: &[(usize, &Meta)]) -> Vec<Vec<usize>> {
         };
         for fi in families {
             let keys = FAMILIES[fi].1;
-            let mut by: std::collections::BTreeMap<String, Vec<usize>> = std::collections::BTreeMap::new();
+            let mut by: std::collections::BTreeMap<String, Vec<usize>> =
+                std::collections::BTreeMap::new();
             for (i, (_, m)) in items.iter().enumerate() {
                 for v in family_values(m, keys) {
                     by.entry(v).or_default().push(i);
@@ -98,11 +99,11 @@ pub(crate) fn merge_rounds(items: &[(usize, &Meta)]) -> Vec<Vec<usize>> {
             break;
         }
     }
-    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> =
+        std::collections::BTreeMap::new();
     for (i, (found_index, _)) in items.iter().enumerate() {
         let r = uf.find(i);
         groups.entry(r).or_default().push(*found_index);
     }
     groups.into_values().collect()
 }
-

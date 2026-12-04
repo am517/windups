@@ -368,7 +368,13 @@ mod tests {
         );
         assert_eq!(o.meta["date"], "2024-01-31");
         // one videos.list, no YouTube search
-        assert!(!h.calls.borrow().iter().any(|c| c.contains("/search?")));
+        assert!(
+            !h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("/search?"))
+        );
     }
 
     #[test]
@@ -465,7 +471,8 @@ mod tests {
         );
         assert_eq!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .filter(|c| !c.starts_with("hdr"))
                 .count(),

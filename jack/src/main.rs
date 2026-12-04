@@ -20,6 +20,7 @@ mod meta;
 mod objective;
 mod offer;
 mod online;
+mod page_details;
 mod pick;
 mod print;
 mod process;
@@ -30,6 +31,7 @@ mod reuse;
 mod review;
 mod run;
 mod scan;
+mod score;
 mod secrets;
 mod setcfg;
 mod setflags;
@@ -75,7 +77,9 @@ fn main() {
         eprintln!("jack: {kind}: {listed}");
         let _ = std::io::Write::flush(&mut std::io::stderr());
     }
-    match run::run(&cli, &providers::Ureq) {
+    // One cache for the whole run: repeated lookups of the same record are answered once.
+    let http = providers::CachedHttp::new(&providers::Ureq);
+    match run::run(&cli, &http) {
         Ok((s, printed, failed)) => {
             if cli.windup {
                 // machine-readable result or failure only

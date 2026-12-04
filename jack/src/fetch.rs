@@ -122,63 +122,78 @@ pub(crate) fn fetch_from(
             }
         }
     }
-    let (mut errs, mut skipped, mut cands) = (vec![], vec![], vec![]);
-    for name in &cfg.providers.order {
-        if let Some(only) = only
-            && !only.iter().any(|s| s == name)
-        {
-            continue;
-        }
-        if name == "wikidata" && found.iter().any(|(found_name, _)| found_name == "wikidata") {
-            continue;
-        }
-        let p: &dyn Provider = match name.as_str() {
-            "tmdb" => &tmdb,
-            "thetvdb" => &tvdb,
-            "omdb" => &omdb,
-            "wikidata" => &wikidata,
-            "tvmaze" => &tvmaze,
-            "itunes" => &itunes,
-            "youtube" => &youtube,
-            x => return Err(format!("[providers] order: unknown provider '{x}'")),
-        };
-        // extra sources reuse the ids the main providers already found
-        let late = matches!(
+    let names: Vec<String> = cfg
+        .providers
+        .order
+        .iter()
+        .filter(|name| only.is_none_or(|o| o.iter().any(|s| s == *name)))
+        .filter(|name| !(name.as_str() == "wikidata" && found.iter().any(|(f, _)| f == "wikidata")))
+        .cloned()
+        .collect();
+    for name in &names {
+        if !matches!(
             name.as_str(),
-            "omdb" | "wikidata" | "tvmaze" | "itunes" | "youtube"
-        );
-        let eq = if late {
-            enrich::with_found_ids(&q, &found)
-        } else {
-            q.clone()
-        };
-        if !p.handles(&eq) {
-            skipped.push(p.name());
+            "tmdb" | "thetvdb" | "omdb" | "wikidata" | "tvmaze" | "itunes" | "youtube"
+        ) {
+            return Err(format!("[providers] order: unknown provider '{name}'"));
+        }
+    }
+    let all = Sources {
+        tmdb: &tmdb,
+        tvdb: &tvdb,
+        omdb: &omdb,
+        wikidata: &wikidata,
+        tvmaze: &tvmaze,
+        itunes: &itunes,
+        youtube: &youtube,
+    };
+    let (mut errs, mut skipped, mut cands) = (vec![], vec![], vec![]);
+    // Two waves, each concurrent: the main sources first, then the extra sources with the
+    // ids the main sources found (as when they ran one after another).
+    let (main, late): (Vec<String>, Vec<String>) = names.into_iter().partition(|n| !is_late(n));
+    for wave in [main, late] {
+        if wave.is_empty() {
             continue;
         }
-        match p.lookup_all(&eq) {
-            Ok((m, c)) => {
-                if let Some(mut m) = m {
-                    if let Some(w) = m.remove(providers::WARNING) {
-                        errs.push(format!("{}: {w}", p.name()));
-                    }
-                    found.push((name.clone(), m))
-                }
-                // the search list from the same call, capped per source ([candidates] per_source)
-                let mut hits = c.into_iter();
-                if cfg.candidates.per_source > 0 {
-                    cands.extend(
-                        hits.by_ref()
-                            .take(cfg.candidates.per_source)
-                            .map(|m| (crate::candidates::source(name), m)),
-                    );
+        let queries: Vec<(String, Query)> = wave
+            .iter()
+            .map(|n| {
+                let eq = if is_late(n) {
+                    enrich::with_found_ids(&q, &found)
                 } else {
-                    cands.extend(hits.map(|m| (crate::candidates::source(name), m)));
+                    q.clone()
+                };
+                (n.clone(), eq)
+            })
+            .collect();
+        let results = run_wave(&all, &queries, cfg);
+        for (name, result) in results {
+            match result {
+                Ok(WaveOutcome::Skipped) => skipped.push(name),
+                Ok(WaveOutcome::Hits(m, c)) => {
+                    if let Some(mut m) = m {
+                        if let Some(w) = m.remove(providers::WARNING) {
+                            errs.push(format!("{name}: {w}"));
+                        }
+                        found.push((name.clone(), m));
+                    }
+                    // the search list from the same call, capped per source ([candidates] per_source)
+                    let mut hits = c.into_iter();
+                    let src = crate::candidates::source(&name);
+                    if cfg.candidates.per_source > 0 {
+                        cands.extend(
+                            hits.by_ref()
+                                .take(cfg.candidates.per_source)
+                                .map(|m| (src.clone(), m)),
+                        );
+                    } else {
+                        cands.extend(hits.map(|m| (src.clone(), m)));
+                    }
                 }
+                // a user-supplied id that no kind of this source has: stop here, never search by title
+                Err(e) if e.starts_with(providers::ID_NOT_FOUND) => return Err(e),
+                Err(e) => errs.push(format!("{name}: {e}")),
             }
-            // a user-supplied id that no kind of this source has: stop here, never search by title
-            Err(e) if e.starts_with(providers::ID_NOT_FOUND) => return Err(e),
-            Err(e) => errs.push(format!("{}: {e}", p.name())),
         }
     }
     if !skipped.is_empty() && (!found.is_empty() || !cands.is_empty()) {
@@ -257,48 +272,87 @@ pub(crate) fn fetch_from(
         m.insert("description".into(), format!("{d}\n\nOriginal title: {o}"));
     }
     found.extend(cands);
-    // Fill ids, director and description on the listed search hits (capped per source).
-    if only.is_none() {
-        enrich_listed(&mut found, cfg, http);
-    }
     Ok((m, found))
 }
 
-fn needs_details(m: &Meta) -> bool {
-    let missing = |k: &str| m.get(k).is_none_or(|v| v.is_empty());
-    missing("imdb_id") || missing("director") || missing("description")
+/// The providers, borrowed for one fetch.
+struct Sources<'a, 'h> {
+    tmdb: &'a Tmdb<'h>,
+    tvdb: &'a Tvdb<'h>,
+    omdb: &'a Omdb<'h>,
+    wikidata: &'a Wikidata<'h>,
+    tvmaze: &'a Tvmaze<'h>,
+    itunes: &'a Itunes<'h>,
+    youtube: &'a Youtube<'h>,
 }
 
-fn enrich_listed(found: &mut [(String, Meta)], cfg: &Config, http: &dyn Http) {
-    let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    for (src, m) in found.iter_mut() {
-        if !crate::candidates::is_search(src) {
-            continue;
-        }
-        let base = crate::pick::base(src).to_string();
-        let n = seen.entry(base.clone()).or_insert(0);
-        *n += 1;
-        if (cfg.candidates.per_source > 0 && *n > cfg.candidates.per_source) || !needs_details(m) {
-            continue;
-        }
-        if let Ok(d) = crate::pick::details(&base, m, cfg, http) {
-            for k in [
-                "imdb_id",
-                "tmdb_id",
-                "thetvdb_id",
-                "director",
-                "description",
-                "title",
-                "year",
-            ] {
-                if m.get(k).is_none_or(|v| v.is_empty())
-                    && let Some(v) = d.get(k).filter(|v| !v.is_empty())
-                {
-                    m.insert(k.into(), v.clone());
-                }
-            }
+impl<'a> Sources<'a, '_> {
+    fn get(&self, name: &str) -> &'a dyn Provider {
+        match name {
+            "tmdb" => self.tmdb,
+            "thetvdb" => self.tvdb,
+            "omdb" => self.omdb,
+            "wikidata" => self.wikidata,
+            "tvmaze" => self.tvmaze,
+            "itunes" => self.itunes,
+            _ => self.youtube,
         }
     }
+}
+
+/// Extra sources reuse the ids the main providers already found.
+fn is_late(name: &str) -> bool {
+    matches!(name, "omdb" | "wikidata" | "tvmaze" | "itunes" | "youtube")
+}
+
+enum WaveOutcome {
+    Skipped,
+    Hits(Option<Meta>, Vec<Meta>),
+}
+
+/// The time budget for one source ([providers] source_timeout_secs, overridden per source).
+fn budget(cfg: &Config, name: &str) -> Option<std::time::Duration> {
+    let secs = cfg
+        .providers
+        .source_timeouts
+        .get(name)
+        .copied()
+        .unwrap_or(cfg.providers.source_timeout_secs);
+    (secs > 0).then(|| std::time::Duration::from_secs(secs))
+}
+
+/// Queries each source of one wave on its own scoped thread, each with its own deadline.
+/// Results come back in the wave's order, so output does not depend on which source is faster.
+fn run_wave(
+    all: &Sources<'_, '_>,
+    queries: &[(String, Query)],
+    cfg: &Config,
+) -> Vec<(String, Result<WaveOutcome, String>)> {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = queries
+            .iter()
+            .map(|(name, eq)| {
+                let p = all.get(name);
+                let limit = budget(cfg, name);
+                scope.spawn(move || {
+                    let r = providers::with_deadline(limit, || {
+                        if !p.handles(eq) {
+                            return Ok(WaveOutcome::Skipped);
+                        }
+                        p.lookup_all(eq).map(|(m, c)| WaveOutcome::Hits(m, c))
+                    });
+                    (p.name().to_string(), r)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| (String::new(), Err("source thread panicked".into())))
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]
@@ -328,7 +382,7 @@ mod tests {
         };
         let e = fetch_from(&q, &cfg(&["tvmaze"]), &h, &mut String::new(), &[], None).unwrap_err();
         assert!(e.starts_with("skipped") && !e.contains("no match"), "{e}");
-        assert!(h.calls.borrow().is_empty());
+        assert!(h.calls.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
     }
 
     #[test]
@@ -363,6 +417,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(m.get("rating_imdb").map(String::as_str), Some("8.7"));
-        assert!(h.calls.borrow().iter().any(|u| u.contains("&i=tt0133093")));
+        assert!(
+            h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|u| u.contains("&i=tt0133093"))
+        );
     }
 }

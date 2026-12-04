@@ -3,48 +3,51 @@
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Write};
 
-/// Asks "see candidates (y/n)?" first (decided Nov 27). Prints it immediately: the report is
-/// shown only at the end of the run.
-pub fn wants_list(
-    list: &crate::pick::List,
-    read: &mut dyn FnMut() -> String,
-    out: &mut String,
-) -> bool {
-    let question = "Would you like to see candidates (y/n)?";
-    eprintln!("{question}");
-    let _ = std::io::stderr().flush();
-    let _ = writeln!(out, "    {question}");
-    let answer = read();
-    if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-        return false;
-    }
-    if list.is_empty() {
-        eprintln!("I don't have any candidates to show.");
-        let _ = writeln!(out, "    I don't have any candidates to show.");
-        return false;
-    }
-    true
+/// How the pick prompt describes the list.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Standing {
+    /// One clearly best merged entry that several sources agree on, and it matches the filename.
+    /// `Enter` keeps it.
+    Best { n: usize, sources: usize },
+    /// Sources point at different works.
+    Disagree,
+    /// Neither: just ask.
+    Open,
 }
 
-/// Shows the list once, on the terminal (not repeated in the report), and reads the picks.
-/// `more`: "more" searches again with more results.
-pub fn choose(
-    list: &crate::pick::List,
-    more: bool,
+/// The pick prompt for one page.
+/// `more`: entries remain after this page, so "more" shows the next `next` of them.
+pub fn prompt_text(standing: &Standing, more: Option<usize>) -> String {
+    let more = more
+        .map(|n| format!(", or type more to see the next {n}"))
+        .unwrap_or_default();
+    match standing {
+        Standing::Best { n, sources } => format!(
+            "Best match: #{n} ({sources} sources agree). Pick a number, Enter to keep #{n}{more}:"
+        ),
+        Standing::Disagree => format!(
+            "Sources disagree; pick a number (numbers separated by spaces, commas, or both; Enter for none{more}):"
+        ),
+        Standing::Open => {
+            format!(
+                "Pick a number (numbers separated by spaces, commas, or both; Enter for none{more}):"
+            )
+        }
+    }
+}
+
+/// Shows one page of the list on the terminal (not repeated in the report) and reads the answer.
+/// The page is printed once per page; the report only records what was picked.
+pub fn choose_page(
+    page_lines: &[String],
+    prompt: &str,
     read: &mut dyn FnMut() -> String,
     out: &mut String,
 ) -> String {
-    for line in list.lines() {
+    for line in page_lines {
         eprintln!("{line}");
     }
-    eprintln!(
-        "Sources disagree; pick a number (numbers separated by spaces, commas, or both; Enter for none{}):",
-        if more {
-            "; \"more\" for more results"
-        } else {
-            ""
-        }
-    );
+    eprintln!("{prompt}");
     let _ = std::io::stderr().flush();
     let picks = read();
     let _ = writeln!(out, "    picked: {}", picks.trim());
@@ -126,25 +129,49 @@ mod tests {
     }
 
     #[test]
-    fn a_person_sees_the_list_only_after_yes() {
+    fn the_prompt_names_a_best_match_or_a_real_conflict() {
+        let best = prompt_text(&Standing::Best { n: 1, sources: 3 }, Some(10));
+        assert!(
+            best.starts_with("Best match: #1 (3 sources agree). Pick a number, Enter to keep #1"),
+            "{best}"
+        );
+        assert!(best.contains("or type more to see the next 10"), "{best}");
+        let disagree = prompt_text(&Standing::Disagree, Some(10));
+        assert!(disagree.starts_with("Sources disagree"), "{disagree}");
+        assert!(!prompt_text(&Standing::Open, None).contains("Sources disagree"));
+    }
+
+    #[test]
+    fn the_report_records_the_picks_and_not_the_list_or_a_yes_no_question() {
         let mut shown = String::new();
-        assert!(!wants_list(&list(), &mut || "n".into(), &mut shown));
-        assert!(shown.contains("Would you like to see candidates (y/n)?"));
-        let mut shown = String::new();
-        assert!(wants_list(&list(), &mut || "y".into(), &mut shown));
-        let mut shown = String::new();
-        let picks = choose(&list(), true, &mut || "1 2".into(), &mut shown);
+        let lines = list().lines();
+        let picks = choose_page(&lines, "Pick a number:", &mut || "1 2".into(), &mut shown);
         assert_eq!(picks, "1 2");
-        // the list went to the terminal once; the report only records the picks
         assert!(!shown.contains("The Office"), "{shown}");
+        assert!(
+            !shown.contains("Would you like to see candidates"),
+            "{shown}"
+        );
         assert!(shown.contains("picked: 1 2"), "{shown}");
     }
 
     #[test]
     fn after_jack_chooses_the_list_is_shown_only_on_yes() {
-        assert!(!show_chosen_labeled(&["tmdb:".into()], &mut || "n".into(), "Sources agree; showing for review."));
-        assert!(show_chosen_labeled(&["tmdb:".into()], &mut || "y".into(), "Sources agree; showing for review."));
-        assert!(!show_chosen_labeled(&[], &mut || "y".into(), "Sources agree; showing for review."));
+        assert!(!show_chosen_labeled(
+            &["tmdb:".into()],
+            &mut || "n".into(),
+            "Sources agree; showing for review."
+        ));
+        assert!(show_chosen_labeled(
+            &["tmdb:".into()],
+            &mut || "y".into(),
+            "Sources agree; showing for review."
+        ));
+        assert!(!show_chosen_labeled(
+            &[],
+            &mut || "y".into(),
+            "Sources agree; showing for review."
+        ));
     }
 
     #[test]
@@ -165,10 +192,7 @@ mod tests {
             &mut out,
         ));
         assert_eq!(asked, 0, "must not ask again after a pick prompt");
-        assert!(
-            out.contains("Mountain (2017) already confirmed."),
-            "{out}"
-        );
+        assert!(out.contains("Mountain (2017) already confirmed."), "{out}");
         assert!(!out.contains("see the candidates"), "{out}");
 
         let mut out = String::new();

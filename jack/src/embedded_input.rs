@@ -61,7 +61,6 @@ pub fn hear(tags: &Meta) -> Heard {
     heard
 }
 
-
 /// Filename stems that don't name a work, so they can't contradict the file's tags.
 fn generic_filename(title: &str) -> bool {
     matches!(

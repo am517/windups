@@ -1,5 +1,10 @@
 //! Wikidata: cross-ids, franchise and series groupings, and the Wikipedia article title.
-//! Looked up only by an id we already know (no title guessing).
+//!
+//! A known id is looked up directly. A title search uses CirrusSearch with a P31 filter
+//! (`haswbstatement:P31=Q11424|…`) so film/TV works are found even when a plain
+//! `wbsearchentities` ranks them below places and other senses (the 2017 film Mountain
+//! is one such case). Hits are then checked with SPARQL (`P31/P279*`) and loaded in one
+//! entity request, including the IMDb id (P345) used to merge with other sources.
 use crate::meta::Meta;
 use crate::providers::{Http, Provider, Query, enc, put, s};
 use serde::Deserialize;
@@ -13,6 +18,53 @@ pub struct WikidataCfg {
     pub language: String,
     /// Used when a label, description or name is missing in `language` (default English).
     pub fallback_language: String,
+    /// SPARQL endpoint used for the film/TV check on title-search hits.
+    pub sparql_url: String,
+    /// Film/TV classes (P31, including subclasses via P279*). Title-search hits outside these
+    /// classes (places, bands, games, the landform "mountain") are left out of the candidates.
+    pub film_tv_classes: Vec<String>,
+}
+
+/// Default film/TV classes: film, TV series, TV episode, miniseries, TV film,
+/// plus animated film and documentary film (often stored as the exact P31).
+pub const DEFAULT_FILM_TV_CLASSES: [&str; 7] = [
+    "Q11424",
+    "Q5398426",
+    "Q21191270",
+    "Q1259759",
+    "Q506240",
+    "Q202866",
+    "Q93204",
+];
+pub const DEFAULT_SPARQL_URL: &str = "https://query.wikidata.org/sparql";
+
+/// A Q-id safe to put in a SPARQL query or a CirrusSearch statement.
+fn is_qid(s: &str) -> bool {
+    s.len() > 1 && s.starts_with('Q') && s[1..].chars().all(|c| c.is_ascii_digit())
+}
+
+fn configured_classes(cfg: &WikidataCfg) -> Vec<String> {
+    let raw = if cfg.film_tv_classes.is_empty() {
+        DEFAULT_FILM_TV_CLASSES
+            .iter()
+            .map(|c| (*c).to_string())
+            .collect()
+    } else {
+        cfg.film_tv_classes.clone()
+    };
+    raw.into_iter().filter(|c| is_qid(c)).collect()
+}
+
+/// CirrusSearch query: the title and a P31 filter for every configured film/TV class.
+/// Wikidata accepts `haswbstatement:P31=Q11424|Q5398426|…` as a single OR of classes.
+/// A quoted title keeps a multi-word name together.
+pub(crate) fn cirrus_title_query(title: &str, classes: &[String]) -> String {
+    let safe = title.replace('"', "").trim().to_string();
+    let quoted = format!("\"{safe}\"");
+    if classes.is_empty() {
+        return quoted;
+    }
+    format!("{quoted} haswbstatement:P31={}", classes.join("|"))
 }
 
 pub struct Wikidata<'a> {
@@ -89,11 +141,7 @@ fn year_from(e: &Value) -> Option<String> {
 }
 
 fn entity_id(v: &Value) -> Option<String> {
-    s(&v["id"]).or_else(|| {
-        v["numeric-id"]
-            .as_u64()
-            .map(|n| format!("Q{n}"))
-    })
+    s(&v["id"]).or_else(|| v["numeric-id"].as_u64().map(|n| format!("Q{n}")))
 }
 
 fn item_ids(e: &Value, p: &str) -> Vec<String> {
@@ -151,6 +199,66 @@ impl Wikidata<'_> {
         Ok(None)
     }
 
+    /// Items among `ids` that are a film or TV work: P31 is one of the configured classes or a
+    /// subclass of one (P279*). One SPARQL request. `None` when the check is off (no classes)
+    /// or the endpoint failed: then no hit is dropped.
+    fn film_tv_items(&self, ids: &[String]) -> Option<std::collections::HashSet<String>> {
+        let classes = configured_classes(&self.cfg);
+        let items: Vec<&String> = ids.iter().filter(|i| is_qid(i)).collect();
+        if classes.is_empty() || items.is_empty() {
+            return None;
+        }
+        let values = |v: &[&String]| {
+            v.iter()
+                .map(|i| format!("wd:{i}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let class_values = classes
+            .iter()
+            .map(|i| format!("wd:{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let query = format!(
+            "SELECT DISTINCT ?item WHERE {{ VALUES ?item {{ {} }} ?item wdt:P31/wdt:P279* ?class . VALUES ?class {{ {} }} }}",
+            values(&items),
+            class_values
+        );
+        let base = if self.cfg.sparql_url.is_empty() {
+            DEFAULT_SPARQL_URL
+        } else {
+            self.cfg.sparql_url.as_str()
+        };
+        let url = format!("{base}?format=json&query={}", enc(&query));
+        let r = self.http.get(&url, &[]).ok()?;
+        Some(
+            r["results"]["bindings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|b| s(&b["item"]["value"]))
+                .filter_map(|u| u.rsplit('/').next().map(String::from))
+                .collect(),
+        )
+    }
+
+    /// Title hits from CirrusSearch, already limited to items with a film/TV P31.
+    /// Plain `wbsearchentities` can miss the work (Q48672740 for Mountain is an example).
+    fn title_search_ids(&self, title: &str) -> Result<Vec<String>, String> {
+        let classes = configured_classes(&self.cfg);
+        let r = self.api(&format!(
+            "action=query&list=search&srlimit=50&srsearch={}",
+            enc(&cirrus_title_query(title, &classes))
+        ))?;
+        Ok(r["query"]["search"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|h| s(&h["title"]))
+            .filter(|id| is_qid(id))
+            .collect())
+    }
+
     fn labels(&self, ids: &[String]) -> Result<Value, String> {
         self.api(&format!(
             "action=wbgetentities&props=labels&languages={}&languagefallback=1&ids={}",
@@ -177,28 +285,24 @@ impl Provider for Wikidata<'_> {
         self.entity(&qid, false)
     }
 
-    /// Several title hits, each loaded in full (label, year, director, description, ids).
+    /// Several title hits, each a film/TV item with ids (including P345), year and description.
     fn lookup_all(&self, q: &Query) -> Result<(Option<Meta>, Vec<Meta>), String> {
         let one = self.lookup(q)?;
         if q.title.is_empty() {
             return Ok((one, vec![]));
         }
-        let (lang, _) = langs(&self.cfg);
-        let r = match self.api(&format!(
-            "action=wbsearchentities&search={}&language={}&uselang={}&type=item&limit=50",
-            enc(&q.title),
-            enc(&lang),
-            enc(&lang),
-        )) {
-            Ok(r) => r,
-            Err(_) => return Ok((one, vec![])),
+        let ids = match self.title_search_ids(&q.title) {
+            Ok(ids) if !ids.is_empty() => ids,
+            _ => return Ok((one, vec![])),
         };
-        let ids: Vec<String> = r["search"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|h| s(&h["id"]))
-            .collect();
+        // Subclass check: drop any Cirrus hit whose P31 is not under a configured class.
+        let ids = match self.film_tv_items(&ids) {
+            Some(keep) => ids
+                .into_iter()
+                .filter(|id| keep.contains(id))
+                .collect::<Vec<_>>(),
+            None => ids,
+        };
         if ids.is_empty() {
             return Ok((one, vec![]));
         }
@@ -207,9 +311,31 @@ impl Provider for Wikidata<'_> {
             language_query(&self.cfg),
             enc(&ids.join("|"))
         ))?;
+        // One labels request for every director and grouping on the kept hits.
+        let mut label_ids: Vec<String> = Vec::new();
+        for id in &ids {
+            let e = &ents["entities"][id];
+            for (_, p) in GROUPS {
+                if let Some(gid) = claim(e, p)
+                    && !label_ids.contains(&gid)
+                {
+                    label_ids.push(gid);
+                }
+            }
+            for gid in item_ids(e, "P57") {
+                if !label_ids.contains(&gid) {
+                    label_ids.push(gid);
+                }
+            }
+        }
+        let pre = if label_ids.is_empty() {
+            None
+        } else {
+            self.labels(&label_ids).ok()
+        };
         let mut cands = Vec::new();
-        for id in ids {
-            if let Some(m) = self.meta_of(&id, &ents["entities"][&id])? {
+        for id in &ids {
+            if let Some(m) = self.meta_of(id, &ents["entities"][id], pre.as_ref())? {
                 cands.push(m);
             }
         }
@@ -241,7 +367,7 @@ impl Wikidata<'_> {
         }) else {
             return Ok(None);
         };
-        self.meta_of(&qid, &r["entities"][&qid])
+        self.meta_of(&qid, &r["entities"][&qid], None)
     }
 
     fn entity(&self, qid: &str, _with_label: bool) -> Result<Option<Meta>, String> {
@@ -253,10 +379,16 @@ impl Wikidata<'_> {
         if r["entities"][qid].is_null() {
             return Ok(None);
         }
-        self.meta_of(qid, &r["entities"][qid])
+        self.meta_of(qid, &r["entities"][qid], None)
     }
 
-    fn meta_of(&self, qid: &str, e: &Value) -> Result<Option<Meta>, String> {
+    /// `labels`: preloaded wbgetentities labels. `None` means fetch them when needed.
+    fn meta_of(
+        &self,
+        qid: &str,
+        e: &Value,
+        labels: Option<&Value>,
+    ) -> Result<Option<Meta>, String> {
         let mut m = Meta::new();
         let (lang, fallback) = langs(&self.cfg);
         m.insert("wikidata_id".into(), qid.to_string());
@@ -288,7 +420,14 @@ impl Wikidata<'_> {
         items.extend(directors.iter().cloned().map(|id| ("director".into(), id)));
         if !items.is_empty() {
             let ids: Vec<String> = items.iter().map(|x| x.1.clone()).collect();
-            let l = self.labels(&ids).unwrap_or(Value::Null);
+            let fetched;
+            let l = match labels {
+                Some(v) => v,
+                None => {
+                    fetched = self.labels(&ids).unwrap_or(Value::Null);
+                    &fetched
+                }
+            };
             let mut director_names: Vec<String> = Vec::new();
             for (k, id) in items {
                 let name = lang_text(&l["entities"][&id]["labels"], &lang, &fallback);
@@ -337,6 +476,7 @@ mod tests {
                 base_url: "http://w".into(),
                 language: "en".into(),
                 fallback_language: "en".into(),
+                ..Default::default()
             },
             http: &h,
         };
@@ -378,6 +518,7 @@ mod tests {
                 base_url: "http://w".into(),
                 language: "en".into(),
                 fallback_language: "en".into(),
+                ..Default::default()
             },
             http: &h,
         };
@@ -402,6 +543,7 @@ mod tests {
                 base_url: "http://w".into(),
                 language: "en".into(),
                 fallback_language: "en".into(),
+                ..Default::default()
             },
             http: &h,
         };
@@ -438,6 +580,7 @@ mod tests {
                 base_url: "http://w".into(),
                 language: "ja".into(),
                 fallback_language: "en".into(),
+                ..Default::default()
             },
             http: &h,
         };
@@ -479,6 +622,7 @@ mod tests {
                 base_url: "http://w".into(),
                 language: "en".into(),
                 fallback_language: "en".into(),
+                ..Default::default()
             },
             http: &h,
         };
@@ -499,5 +643,59 @@ mod tests {
         assert_eq!(m["imdb_id"], "tt6203570");
         assert_eq!(m["tmdb_id"], "462145");
         assert_eq!(m["thetvdb_id"], "27498");
+    }
+
+    #[test]
+    fn cirrus_title_search_keeps_the_2017_film_and_its_imdb_id() {
+        let item: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/wikidata_Q48672740.json"))
+                .unwrap();
+        let labels: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/wikidata_Q22279616_labels.json"
+        ))
+        .unwrap();
+        let h = FakeHttp::new(vec![
+            (
+                "list=search",
+                json!({"query":{"search":[
+                    {"title":"Q8502"},
+                    {"title":"Q48672740"}
+                ]}}),
+            ),
+            (
+                "query.wikidata.org",
+                json!({"results":{"bindings":[
+                    {"item":{"value":"http://www.wikidata.org/entity/Q48672740"}}
+                ]}}),
+            ),
+            ("ids=Q48672740", item),
+            ("props=labels", labels),
+        ]);
+        let w = Wikidata {
+            cfg: WikidataCfg {
+                base_url: "http://w".into(),
+                language: "en".into(),
+                fallback_language: "en".into(),
+                sparql_url: "http://query.wikidata.org".into(),
+                film_tv_classes: vec![],
+            },
+            http: &h,
+        };
+        let (_one, cands) = w
+            .lookup_all(&Query {
+                title: "Mountain".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(cands.len(), 1, "the landform is dropped, the film is kept");
+        let m = &cands[0];
+        assert_eq!(m["title"], "Mountain");
+        assert_eq!(m["year"], "2017");
+        assert_eq!(m["imdb_id"], "tt6203570");
+        assert_eq!(m["tmdb_id"], "462145");
+        assert_eq!(m["wikidata_id"], "Q48672740");
+        let q = cirrus_title_query("Mountain", &["Q11424".into(), "Q5398426".into()]);
+        assert!(q.contains("\"Mountain\""), "{q}");
+        assert!(q.contains("haswbstatement:P31=Q11424|Q5398426"), "{q}");
     }
 }

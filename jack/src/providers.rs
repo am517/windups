@@ -2,11 +2,44 @@
 use crate::meta::Meta;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::cell::Cell;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-pub trait Http {
+/// HTTP access behind a trait so tests can answer without the network.
+/// `Send + Sync`: sources are queried on scoped threads, sharing one client.
+pub trait Http: Send + Sync {
     fn get(&self, url: &str, headers: &[(&str, String)]) -> Result<Value, String>;
     fn post(&self, url: &str, body: &Value) -> Result<Value, String>;
+}
+
+thread_local! {
+    /// Deadline for the source being queried on this thread ([providers] source_timeout_secs).
+    static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Runs `f` with a per-source deadline on this thread; restores the previous one after.
+pub fn with_deadline<T>(budget: Option<Duration>, f: impl FnOnce() -> T) -> T {
+    let prev = DEADLINE.with(|d| d.get());
+    DEADLINE.with(|d| d.set(budget.map(|b| Instant::now() + b)));
+    let out = f();
+    DEADLINE.with(|d| d.set(prev));
+    out
+}
+
+/// Time left before this thread's source deadline. `Err` once it has passed.
+fn time_left() -> Result<Option<Duration>, String> {
+    match DEADLINE.with(|d| d.get()) {
+        None => Ok(None),
+        Some(end) => {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                Err("timed out (source timeout)".into())
+            } else {
+                Ok(Some(left))
+            }
+        }
+    }
 }
 
 pub struct Ureq;
@@ -43,14 +76,72 @@ fn read_json(
 
 impl Http for Ureq {
     fn get(&self, url: &str, headers: &[(&str, String)]) -> Result<Value, String> {
+        let left = time_left()?;
         let mut r = agent().get(url);
         for (k, v) in headers {
             r = r.header(*k, v);
         }
+        let r = match left {
+            Some(t) => r.config().timeout_global(Some(t)).build(),
+            None => r,
+        };
         read_json(url, r.call())
     }
     fn post(&self, url: &str, body: &Value) -> Result<Value, String> {
-        read_json(url, agent().post(url).send_json(body))
+        let left = time_left()?;
+        let r = agent().post(url);
+        let r = match left {
+            Some(t) => r.config().timeout_global(Some(t)).build(),
+            None => r,
+        };
+        read_json(url, r.send_json(body))
+    }
+}
+
+/// Caches successful responses for one run, keyed by URL (and request body for POST).
+/// Sources often ask for the same record twice (a lookup, then a candidate's details).
+pub struct CachedHttp<'a> {
+    inner: &'a dyn Http,
+    cache: Mutex<std::collections::HashMap<String, Value>>,
+}
+
+impl<'a> CachedHttp<'a> {
+    pub fn new(inner: &'a dyn Http) -> Self {
+        CachedHttp {
+            inner,
+            cache: Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+    fn cached(
+        &self,
+        key: String,
+        fetch: impl FnOnce() -> Result<Value, String>,
+    ) -> Result<Value, String> {
+        if let Some(v) = self
+            .cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+        {
+            return Ok(v.clone());
+        }
+        let v = fetch()?;
+        self.cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, v.clone());
+        Ok(v)
+    }
+}
+
+impl Http for CachedHttp<'_> {
+    fn get(&self, url: &str, headers: &[(&str, String)]) -> Result<Value, String> {
+        let key = format!("GET {url} {headers:?}");
+        self.cached(key, || self.inner.get(url, headers))
+    }
+    fn post(&self, url: &str, body: &Value) -> Result<Value, String> {
+        let key = format!("POST {url} {body}");
+        self.cached(key, || self.inner.post(url, body))
     }
 }
 
@@ -182,7 +273,7 @@ pub fn lookup_id_kinds<T>(
     }
 }
 
-pub trait Provider {
+pub trait Provider: Send + Sync {
     fn name(&self) -> &'static str;
     fn lookup(&self, q: &Query) -> Result<Option<Meta>, String> {
         self.lookup_all(q).map(|(m, _)| m)
@@ -258,6 +349,11 @@ pub struct OmdbCfg {
 #[serde(default)]
 pub struct ProvidersCfg {
     pub order: Vec<String>,
+    /// Seconds allowed for one source's lookups in total (all its requests share the budget).
+    /// 0 = no limit. Sources are queried concurrently, so a run waits for the slowest source.
+    pub source_timeout_secs: u64,
+    /// Per-source overrides of `source_timeout_secs`, e.g. `wikidata = 20`.
+    pub source_timeouts: std::collections::BTreeMap<String, u64>,
     /// Primary display language (ISO 639-1, e.g. "en").
     pub language: String,
     /// Also keep original-language names (original_title / original_show / original_episode_title).
@@ -797,7 +893,7 @@ impl Tmdb<'_> {
 pub struct Tvdb<'a> {
     pub cfg: TvdbCfg,
     pub http: &'a dyn Http,
-    token: RefCell<Option<String>>,
+    token: Mutex<Option<String>>,
 }
 
 impl<'a> Tvdb<'a> {
@@ -805,11 +901,16 @@ impl<'a> Tvdb<'a> {
         Tvdb {
             cfg,
             http,
-            token: RefCell::new(None),
+            token: Mutex::new(None),
         }
     }
     fn get(&self, path: &str) -> Result<Value, String> {
-        if self.token.borrow().is_none() {
+        if self
+            .token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
             if self.cfg.api_key.is_empty() {
                 return Err("no API key; set [providers.thetvdb] api_key with --tvdb-key KEY --set (and --tvdb-pin PIN if required), or build with JACK_TVDB_KEY".into());
             }
@@ -821,9 +922,14 @@ impl<'a> Tvdb<'a> {
                 .http
                 .post(&format!("{}/login", self.cfg.base_url), &b)?;
             let t = s(&r["data"]["token"]).ok_or("TheTVDB: login returned no token")?;
-            *self.token.borrow_mut() = Some(t);
+            *self.token.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);
         }
-        let t = self.token.borrow().clone().unwrap_or_default();
+        let t = self
+            .token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_default();
         Ok(self.http.get(
             &format!("{}{path}", self.cfg.base_url),
             &[("Authorization", format!("Bearer {t}"))],
@@ -1268,17 +1374,20 @@ pub mod fake {
     /// Responds with the first route whose key is a substring of the URL; records calls.
     pub struct FakeHttp {
         pub routes: Vec<(&'static str, Value)>,
-        pub calls: RefCell<Vec<String>>,
+        pub calls: Mutex<Vec<String>>,
     }
     impl FakeHttp {
         pub fn new(routes: Vec<(&'static str, Value)>) -> Self {
             FakeHttp {
                 routes,
-                calls: RefCell::new(vec![]),
+                calls: Mutex::new(vec![]),
             }
         }
         fn hit(&self, url: &str) -> Result<Value, String> {
-            self.calls.borrow_mut().push(url.into());
+            self.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(url.into());
             let v = self
                 .routes
                 .iter()
@@ -1297,11 +1406,17 @@ pub mod fake {
     }
     impl Http for FakeHttp {
         fn get(&self, url: &str, h: &[(&str, String)]) -> Result<Value, String> {
-            self.calls.borrow_mut().push(format!("hdr {h:?}"));
+            self.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(format!("hdr {h:?}"));
             self.hit(url)
         }
         fn post(&self, url: &str, b: &Value) -> Result<Value, String> {
-            self.calls.borrow_mut().push(format!("body {b}"));
+            self.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(format!("body {b}"));
             self.hit(url)
         }
     }
@@ -1458,7 +1573,13 @@ mod tests {
             ("movie", "The Matrix", "1999")
         );
         assert_eq!(m["poster_url"], "http://img/p.jpg");
-        assert!(h.calls.borrow().iter().any(|c| c.contains("Bearer tok")));
+        assert!(
+            h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("Bearer tok"))
+        );
     }
 
     #[test]
@@ -1492,7 +1613,8 @@ mod tests {
         );
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("query=Saiki%20K"))
         );
@@ -1547,7 +1669,8 @@ mod tests {
         assert!(!m.contains_key("poster_url"), "N/A skipped");
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("&t=Dune&type=movie&y=1984"))
         );
@@ -1558,7 +1681,14 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert!(h.calls.borrow().last().unwrap().ends_with("&i=tt0087182"));
+        assert!(
+            h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .last()
+                .unwrap()
+                .ends_with("&i=tt0087182")
+        );
         let h = FakeHttp::new(vec![(
             "http://o/",
             json!({"Response":"False","Error":"Movie not found!"}),
@@ -1622,12 +1752,13 @@ mod tests {
         assert_eq!(m["backdrop_url"], "http://img/w1280/en.jpg");
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("include_image_language=en%2Cnull")
                     || c.contains("include_image_language=en,null")),
             "{:?}",
-            h.calls.borrow()
+            h.calls.lock().unwrap_or_else(|e| e.into_inner())
         );
         t.cfg.image_language = "de".into();
         assert_eq!(
@@ -1712,7 +1843,13 @@ mod tests {
             ..Default::default()
         };
         tmdb(&h).lookup(&tvq).unwrap().unwrap();
-        assert!(h.calls.borrow().iter().any(|c| c.contains("/search/tv?")));
+        assert!(
+            h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("/search/tv?"))
+        );
         let o = Omdb {
             cfg: OmdbCfg {
                 api_key: "k".into(),
@@ -1722,7 +1859,13 @@ mod tests {
             http: &h,
         };
         let _ = o.lookup(&tvq);
-        assert!(h.calls.borrow().iter().any(|c| c.contains("type=series")));
+        assert!(
+            h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("type=series"))
+        );
         // movie forced despite a thetvdb id: TMDB movie, find ignores tv_results, TheTVDB movie search
         let h = FakeHttp::new(vec![
             (
@@ -1765,7 +1908,8 @@ mod tests {
         );
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("/search?type=movie&query=M"))
         );
@@ -1786,11 +1930,12 @@ mod tests {
             .unwrap();
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("/search/movie?") && c.contains("query=Dune&year=1984")),
             "{:?}",
-            h.calls.borrow()
+            h.calls.lock().unwrap_or_else(|e| e.into_inner())
         );
         let h = FakeHttp::new(vec![
             ("/search/tv", json!({"results":[{"id":2}]})),
@@ -1805,7 +1950,8 @@ mod tests {
         tmdb(&h).lookup(&q).unwrap();
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("first_air_date_year=1980"))
         );
@@ -1826,11 +1972,12 @@ mod tests {
         .unwrap();
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("type=series&query=Cosmos&year=1980")),
             "{:?}",
-            h.calls.borrow()
+            h.calls.lock().unwrap_or_else(|e| e.into_inner())
         );
     }
 
@@ -1875,7 +2022,8 @@ mod tests {
         assert_eq!(m["season_poster_url"], "http://a/s1_t.jpg");
         assert_eq!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .filter(|c| c.contains("/login"))
                 .count(),
@@ -1883,7 +2031,8 @@ mod tests {
         );
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("\"pin\":\"1234\""))
         );
@@ -1945,16 +2094,21 @@ mod tests {
         assert_eq!(m["tmdb_series_id"], "55");
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|c| c.contains("external_source=tvdb_id")),
             "{:?}",
-            h.calls.borrow()
+            h.calls.lock().unwrap_or_else(|e| e.into_inner())
         );
         assert!(
-            !h.calls.borrow().iter().any(|c| c.contains("/search/")),
+            !h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("/search/")),
             "a trusted id is not a title search: {:?}",
-            h.calls.borrow()
+            h.calls.lock().unwrap_or_else(|e| e.into_inner())
         );
     }
 
@@ -2059,7 +2213,13 @@ mod tests {
         assert_eq!(m["imdb_id"], "tt6203570");
         assert_eq!(m["tmdb_id"], "462145");
         assert!(!m.contains_key("tmdb_series_id"));
-        assert!(!h.calls.borrow().iter().any(|c| c.contains("/search")));
+        assert!(
+            !h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("/search"))
+        );
     }
 
     #[test]
@@ -2081,7 +2241,13 @@ mod tests {
         };
         let e = t.lookup(&q).unwrap_err();
         assert!(e.starts_with(ID_NOT_FOUND) && e.contains("TheTVDB"), "{e}");
-        assert!(!h.calls.borrow().iter().any(|c| c.contains("/search")));
+        assert!(
+            !h.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|c| c.contains("/search"))
+        );
     }
 
     #[test]

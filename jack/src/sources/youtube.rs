@@ -112,7 +112,10 @@ mod tests {
             .unwrap()
             .is_none()
         );
-        assert!(h.calls.borrow().is_empty(), "no key: no request");
+        assert!(
+            h.calls.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+            "no key: no request"
+        );
         c.api_key = "K".into();
         let m = Youtube {
             cfg: c.clone(),
@@ -124,7 +127,8 @@ mod tests {
         assert_eq!(m["trailer_url"], "https://www.youtube.com/watch?v=abc");
         assert!(
             h.calls
-                .borrow()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .any(|u| u.contains("q=The%20Matrix%201999%20trailer"))
         );
@@ -133,7 +137,8 @@ mod tests {
             (
                 m2["youtube_trailer_id"].as_str(),
                 h.calls
-                    .borrow()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
                     .iter()
                     .filter(|u| u.contains("/search?"))
                     .count()

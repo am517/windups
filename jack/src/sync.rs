@@ -63,7 +63,14 @@ pub fn status_target(
             "none".into()
         }
     } else {
-        format!("{name} by {}", if a.sync_transport.is_empty() { "library" } else { &a.sync_transport })
+        format!(
+            "{name} by {}",
+            if a.sync_transport.is_empty() {
+                "library"
+            } else {
+                &a.sync_transport
+            }
+        )
     }
 }
 
@@ -284,11 +291,16 @@ mod tests {
         );
         let line = report(&a, Some(&mut t), 2, 5);
         assert!(
-            line.contains("target refused 1") && line.contains("refused:") && line.contains("no thanks"),
+            line.contains("target refused 1")
+                && line.contains("refused:")
+                && line.contains("no thanks"),
             "{line}"
         );
         let capped = windups::base::sync_records::format_refusals(&r.refusals, 0);
-        assert!(capped.contains("refused:") && capped.contains("A.mkv"), "{capped}");
+        assert!(
+            capped.contains("refused:") && capped.contains("A.mkv"),
+            "{capped}"
+        );
     }
 
     #[test]
@@ -310,7 +322,12 @@ mod tests {
                 .is_none(),
             "[store] enabled = false"
         );
-        assert!(connect(&cfg("none", ""), &off, &none).unwrap().target.is_none());
+        assert!(
+            connect(&cfg("none", ""), &off, &none)
+                .unwrap()
+                .target
+                .is_none()
+        );
         assert!(connect(&cfg("", ""), &off, &none).unwrap().target.is_none());
         let on = daniel::StoreCfg {
             enabled: true,
@@ -328,7 +345,12 @@ mod tests {
             database: "daniel".into(),
             ..Default::default()
         };
-        assert!(connect(&cfg("", "library"), &on, &named).unwrap().target.is_some());
+        assert!(
+            connect(&cfg("", "library"), &on, &named)
+                .unwrap()
+                .target
+                .is_some()
+        );
         let line = report(&a, None, 32, 5);
         assert!(
             line.contains("1 record(s) in jack.db, 1 not yet synced"),

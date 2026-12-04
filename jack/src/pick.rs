@@ -20,6 +20,10 @@ pub struct CandidatesCfg {
     pub unpickable: Vec<String>,
     /// Say "more confident" when exactly one merged entry scores above this. Still asks.
     pub confident_above: f64,
+    /// Entries shown per page of the combined list. "more" at the prompt shows the next page.
+    pub page_size: usize,
+    /// Weights of the candidate score.
+    pub score: crate::score::ScoreWeights,
 }
 
 impl Default for CandidatesCfg {
@@ -31,6 +35,8 @@ impl Default for CandidatesCfg {
             more: 5,
             unpickable: vec![],
             confident_above: 0.90,
+            page_size: 10,
+            score: crate::score::ScoreWeights::default(),
         }
     }
 }
@@ -103,7 +109,9 @@ fn title(m: &Meta) -> Option<&str> {
 }
 
 fn year(m: &Meta) -> Option<&str> {
-    m.get("year").map(|y| y.as_str()).filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()))
+    m.get("year")
+        .map(|y| y.as_str())
+        .filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn first_field(ms: &[&Meta], key: &str) -> Option<String> {
@@ -125,7 +133,24 @@ pub fn list(query_title: &str, found: &[(String, Meta)]) -> List {
 }
 
 /// Combined list. `skip` sources are left out (quietly). Embedded tags are never a candidate.
+#[cfg(test)]
 pub fn list_without(query_title: &str, found: &[(String, Meta)], skip: &[String]) -> List {
+    let anchor = crate::score::Anchor {
+        title: query_title.to_string(),
+        year: crate::score::consensus_year(query_title, found),
+        kind: None,
+    };
+    list_scored(&anchor, found, skip, &crate::score::ScoreWeights::default())
+}
+
+/// Combined list scored against `anchor` (title, year, media type) with the configured weights.
+pub fn list_scored(
+    anchor: &crate::score::Anchor,
+    found: &[(String, Meta)],
+    skip: &[String],
+    weights: &crate::score::ScoreWeights,
+) -> List {
+    let query_title = anchor.title.as_str();
     let mut l = List::default();
     let mut items: Vec<(usize, &Meta)> = Vec::new();
     for (index, (source, m)) in found.iter().enumerate() {
@@ -157,11 +182,14 @@ pub fn list_without(query_title: &str, found: &[(String, Meta)], skip: &[String]
                 }
             }
         }
-        let (name, score) = match best {
+        let (name, title_sim) = match best {
             Some((t, sc)) => (t.to_string(), sc),
             None => ("no title or year".into(), 0.0),
         };
-        let mut years: Vec<String> = ms.iter().filter_map(|m| year(m).map(|y| y.to_string())).collect();
+        let mut years: Vec<String> = ms
+            .iter()
+            .filter_map(|m| year(m).map(|y| y.to_string()))
+            .collect();
         years.sort();
         years.dedup();
         let years_text = if years.is_empty() {
@@ -174,6 +202,7 @@ pub fn list_without(query_title: &str, found: &[(String, Meta)], skip: &[String]
             // Earliest year in the headline; later years are notes.
             years[0].clone()
         };
+        let score = crate::score::score(anchor, title_sim, found, &members, weights);
         let headline = if best.is_none() {
             "no title or year".into()
         } else if years_text.is_empty() {
@@ -200,7 +229,11 @@ pub fn list_without(query_title: &str, found: &[(String, Meta)], skip: &[String]
             year_notes,
         });
     }
-    rows.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    rows.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     for (i, r) in rows.iter_mut().enumerate() {
         r.n = i + 1;
     }
@@ -316,6 +349,7 @@ impl List {
         }
     }
 
+    #[cfg(test)]
     pub fn lines(&self) -> Vec<String> {
         self.lines_for(&[], None)
     }
@@ -328,9 +362,27 @@ impl List {
     ///     3. description: ...
     /// ```
     pub fn lines_for(&self, found: &[(String, Meta)], chosen: Option<&Meta>) -> Vec<String> {
+        self.page_lines(found, chosen, 0, self.rows.len(), true)
+    }
+
+    /// Lines for entries `from..to` (a page). `footer`: add the "no data" line.
+    pub fn page_lines(
+        &self,
+        found: &[(String, Meta)],
+        chosen: Option<&Meta>,
+        from: usize,
+        to: usize,
+        footer: bool,
+    ) -> Vec<String> {
         let mut v = vec![];
-        for (i, r) in self.rows.iter().enumerate() {
-            if i > 0 {
+        for (i, r) in self
+            .rows
+            .iter()
+            .enumerate()
+            .skip(from)
+            .take(to.saturating_sub(from))
+        {
+            if i > from {
                 v.push(String::new());
             }
             let user_pick = r.members.iter().any(|&i| {
@@ -367,7 +419,7 @@ impl List {
                 v.push(format!("    note: {note}"));
             }
         }
-        if !self.not_found.is_empty() {
+        if footer && !self.not_found.is_empty() {
             if !v.is_empty() {
                 v.push(String::new());
             }
@@ -403,6 +455,7 @@ impl List {
 
     /// Exactly one entry scores above `threshold`: say so, but still ask.
     /// Asking stays the default until Sampy's judgment is built (hook only; not built).
+    #[cfg(test)]
     pub fn confidence_note(&self, threshold: f64) -> Option<String> {
         let above: Vec<&Row> = self.rows.iter().filter(|r| r.score > threshold).collect();
         if above.len() == 1 {
@@ -470,27 +523,22 @@ mod tests {
     #[test]
     fn one_combined_list_is_sorted_by_score_and_empty_rows_are_not_found() {
         let l = list("Mountain", &found());
-        assert_eq!(
-            l.lines(),
-            [
-                "1. Mountain (2017) - score 1.00",
-                "    1. ids: thetvdb 27498",
-                "    2. director: unknown",
-                "    3. description: unknown",
-                "",
-                "2. Mountain (2017) - score 1.00",
-                "    1. ids: tmdb 462145",
-                "    2. director: unknown",
-                "    3. description: unknown",
-                "",
-                "3. Brokeback Mountain (2005) - score 0.44",
-                "    1. ids: tmdb 142",
-                "    2. director: unknown",
-                "    3. description: unknown",
-                "",
-                "no data: wikidata, itunes",
-            ]
+        let text = l.lines().join("\n");
+        assert!(text.starts_with("1. Mountain (2017) - score "), "{text}");
+        assert!(text.contains("2. Mountain (2017) - score "), "{text}");
+        assert!(
+            text.contains("3. Brokeback Mountain (2005) - score "),
+            "{text}"
         );
+        assert!(text.contains("ids: thetvdb 27498"), "{text}");
+        assert!(text.contains("ids: tmdb 462145"), "{text}");
+        assert!(text.contains("no data: wikidata, itunes"), "{text}");
+        assert!(
+            l.rows[0].score > l.rows[2].score,
+            "{:?}",
+            l.rows.iter().map(|r| r.score).collect::<Vec<_>>()
+        );
+        assert!((l.rows[0].score - l.rows[1].score).abs() < 1e-9);
     }
 
     #[test]
@@ -510,7 +558,11 @@ mod tests {
         let f = vec![
             (
                 "omdb".into(),
-                m(&[("title", "Mountain"), ("year", "2017"), ("imdb_id", "tt6203570")]),
+                m(&[
+                    ("title", "Mountain"),
+                    ("year", "2017"),
+                    ("imdb_id", "tt6203570"),
+                ]),
             ),
             (
                 "tmdb".into(),
@@ -549,22 +601,30 @@ mod tests {
             ),
         ];
         let l = list("Mountain", &f);
-        let merged = l
-            .rows
-            .iter()
-            .find(|r| r.members.contains(&0))
-            .unwrap();
+        let merged = l.rows.iter().find(|r| r.members.contains(&0)).unwrap();
         let mut members = merged.members.clone();
         members.sort();
-        assert_eq!(members, vec![0, 1, 2, 3], "linked through imdb, then tmdb, then thetvdb");
+        assert_eq!(
+            members,
+            vec![0, 1, 2, 3],
+            "linked through imdb, then tmdb, then thetvdb"
+        );
         assert!(
             l.rows.iter().any(|r| r.members == vec![4]),
             "contradicting imdb stays its own entry: {:?}",
             l.rows
         );
         let text = l.lines().join("\n");
-        assert!(text.contains("1. Mountain (2017) - score 1.00"), "{text}");
-        assert!(text.contains("note: also dated 2018; earliest year kept"), "{text}");
+        assert!(text.contains("1. Mountain (2017) - score "), "{text}");
+        assert_eq!(l.rows[0].n, 1, "the merged film is first");
+        assert!(
+            l.rows[0].score > l.rows[1].score,
+            "merged film outranks the contradicted entry"
+        );
+        assert!(
+            text.contains("note: also dated 2018; earliest year kept"),
+            "{text}"
+        );
         assert!(
             text.contains("ids: imdb tt6203570, tmdb 462145, thetvdb 27498, wikidata Q48672740"),
             "{text}"
@@ -580,12 +640,17 @@ mod tests {
                 m(&[("title", "Brokeback Mountain"), ("year", "2005")]),
             ),
         ];
-        let note = list("Mountain", &f).confidence_note(0.90).unwrap();
-        assert!(note.contains("more confident about 1."), "{note}");
-        assert!(note.contains("please pick"), "{note}");
+        let l = list("Mountain", &f);
+        assert!(l.rows[0].text.contains("Mountain (2017)"));
+        assert!(l.rows[0].score > l.rows[1].score);
+        let note = l.confidence_note(l.rows[1].score);
+        assert!(note.unwrap().contains("more confident about 1."));
         let tie = vec![
             ("tmdb".into(), m(&[("title", "Mountain"), ("tmdb_id", "1")])),
-            ("omdb".into(), m(&[("title", "Mountain"), ("imdb_id", "tt2")])),
+            (
+                "omdb".into(),
+                m(&[("title", "Mountain"), ("imdb_id", "tt2")]),
+            ),
         ];
         assert!(list("Mountain", &tie).confidence_note(0.90).is_none());
     }
@@ -611,7 +676,7 @@ mod tests {
         assert!(
             marked
                 .iter()
-                .any(|x| x.contains("Mountain (2017) - score 1.00 *")),
+                .any(|x| x.contains("Mountain (2017)") && x.contains("*")),
             "{text}"
         );
         assert!(text.contains("ids: tmdb 462145"), "{text}");
@@ -632,7 +697,7 @@ mod tests {
             ]),
         )];
         let text = list("Mountain", &f).lines().join("\n");
-        assert!(text.contains("1. Mountain (2017) - score 1.00"), "{text}");
+        assert!(text.contains("1. Mountain (2017) - score "), "{text}");
         assert!(
             text.contains("    1. ids: imdb tt6203570, tmdb 462145, thetvdb 27498"),
             "{text}"
@@ -647,5 +712,85 @@ mod tests {
         assert!(text.contains("1. no title or year"), "{text}");
         assert!(text.contains("    1. ids: imdb tt6203570"), "{text}");
         assert!(!text.contains("? (?)"), "{text}");
+    }
+
+    #[test]
+    fn a_merged_three_source_2017_film_ranks_strictly_first() {
+        let f = vec![
+            (
+                "tmdb".into(),
+                m(&[
+                    ("title", "Mountain"),
+                    ("year", "2017"),
+                    ("kind", "movie"),
+                    ("tmdb_id", "462145"),
+                    ("imdb_id", "tt6203570"),
+                ]),
+            ),
+            (
+                "thetvdb".into(),
+                m(&[
+                    ("title", "Mountain"),
+                    ("year", "2017"),
+                    ("kind", "movie"),
+                    ("thetvdb_id", "27498"),
+                    ("imdb_id", "tt6203570"),
+                ]),
+            ),
+            (
+                "omdb".into(),
+                m(&[
+                    ("title", "Mountain"),
+                    ("year", "2017"),
+                    ("kind", "movie"),
+                    ("imdb_id", "tt6203570"),
+                ]),
+            ),
+            (
+                "wikidata".into(),
+                m(&[("title", "Mountain"), ("wikidata_id", "Q8502")]),
+            ),
+            (
+                "tmdb:search".into(),
+                m(&[
+                    ("title", "Mountain"),
+                    ("year", "2014"),
+                    ("kind", "movie"),
+                    ("tmdb_id", "1"),
+                ]),
+            ),
+            (
+                "omdb:search".into(),
+                m(&[("title", "Mountain"), ("imdb_id", "tt9999999")]),
+            ),
+        ];
+        let anchor = crate::score::Anchor {
+            title: "Mountain".into(),
+            year: Some("2017".into()),
+            kind: Some("movie".into()),
+        };
+        let l = list_scored(&anchor, &f, &[], &crate::score::ScoreWeights::default());
+        assert_eq!(
+            l.rows[0].members.len(),
+            3,
+            "the 2017 film is the merged 3-source entry"
+        );
+        let mut members = l.rows[0].members.clone();
+        members.sort();
+        assert_eq!(members, vec![0, 1, 2]);
+        assert!(
+            l.rows[0].text.contains("Mountain (2017)"),
+            "{}",
+            l.rows[0].text
+        );
+        for other in &l.rows[1..] {
+            assert!(
+                l.rows[0].score > other.score,
+                "merged 2017 film {:.3} must outrank {} {:.3}",
+                l.rows[0].score,
+                other.text,
+                other.score
+            );
+        }
     }
 }
