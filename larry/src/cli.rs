@@ -1,11 +1,13 @@
-//! `larry hash [--full] [-j] FILE...`: print each file's content hash. Reading only: nothing is
-//! stored and no file is changed.
+//! `larry hash [--full] [--store] [-j] FILE...`: print each file's content hash. Reading only
+//! unless `--store` is given: then each file and its hash are recorded in Larry's own `larry.db`.
+//! `--dry-run` never writes.
 use crate::hash::{HashCfg, file_hash};
 use std::fmt::Write;
 use std::path::PathBuf;
 
 /// The command line, without the "usage:" label (help adds its own).
-pub const COMMAND_LINE: &str = "larry hash [--full] [-j] [--dry-run] FILE... | larry -h [-j]";
+pub const COMMAND_LINE: &str =
+    "larry hash [--full] [--store] [-j] [--dry-run] FILE... | larry -h [-j]";
 
 pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}")
@@ -15,6 +17,10 @@ pub fn usage() -> String {
 pub struct Request {
     pub full: bool,
     pub json: bool,
+    /// Record the files and their hashes in larry.db.
+    pub store: bool,
+    /// Change nothing; say what would be stored.
+    pub dry_run: bool,
     pub files: Vec<PathBuf>,
 }
 
@@ -22,13 +28,16 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
     let mut r = Request {
         full: false,
         json: false,
+        store: false,
+        dry_run: false,
         files: Vec::new(),
     };
     for a in args {
         match a.as_str() {
             "--full" => r.full = true,
             "-j" | "--json" => r.json = true,
-            "--dry-run" | "-n" => {}
+            "--store" => r.store = true,
+            "--dry-run" | "-n" => r.dry_run = true,
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
             s => r.files.push(PathBuf::from(s)),
         }
@@ -128,6 +137,8 @@ mod tests {
         let partial = Request {
             full: false,
             json: false,
+            store: false,
+            dry_run: false,
             files: vec![big.clone(), missing],
         };
         let r = hash_all(&partial, &cfg);

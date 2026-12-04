@@ -3,7 +3,7 @@ fn main() {
     if let Some(as_json) = windups::base::help::requested(&args) {
         let commands = [(
             "hash",
-            "print each file's content hash, partial by default (hash [--full] [-j] [--dry-run] FILE...)",
+            "print each file's content hash, partial by default; --store records it in larry.db (hash [--full] [--store] [-j] [--dry-run] FILE...)",
         )];
         let v = env!("CARGO_PKG_VERSION");
         if as_json {
@@ -49,6 +49,23 @@ fn main() {
                 print!("{}", larry::cli::json(&results));
             } else {
                 print!("{}", larry::cli::human(&results));
+            }
+            if r.store {
+                let mut store = None;
+                if !r.dry_run {
+                    let db = cfg.store.path();
+                    match larry::store::Store::open(&db, cfg.store.busy_timeout_secs) {
+                        Ok(s) => store = Some(s),
+                        Err(e) => {
+                            eprintln!("larry: cannot open {}: {e}", db.display());
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                let outcomes = larry::record::record_all(&results, &mut store, r.dry_run);
+                if !r.json {
+                    eprint!("{}", larry::record::lines(&results, &outcomes));
+                }
             }
             if results.iter().any(|(_, h)| h.is_err()) {
                 std::process::exit(1);

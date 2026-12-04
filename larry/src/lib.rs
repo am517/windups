@@ -4,6 +4,10 @@
 pub mod cli;
 pub mod fingerprint;
 pub mod hash;
+pub mod kinds;
+pub mod media;
+pub mod record;
+pub mod store;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -17,6 +21,7 @@ pub const DEFAULT_CONFIG: &str = include_str!("../config/larry.toml");
 pub struct Config {
     pub hash: hash::HashCfg,
     pub fingerprint: fingerprint::FingerprintCfg,
+    pub store: store::StoreCfg,
 }
 
 impl Config {

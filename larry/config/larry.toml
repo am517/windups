@@ -20,3 +20,9 @@ max_distance = 0.15
 [core]
 # Larry's personality (style and priorities, never an exception to the rules). Empty = PROFILE.toml's.
 personality = ""
+
+# Larry's own store (larry.db): several hashes per file, written before any sync.
+[store]
+# Empty = larry.db in Larry's folder (the standard windup layout).
+database = ""
+busy_timeout_secs = 5
