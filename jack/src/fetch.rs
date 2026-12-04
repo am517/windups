@@ -252,7 +252,48 @@ pub(crate) fn fetch_from(
         m.insert("description".into(), format!("{d}\n\nOriginal title: {o}"));
     }
     found.extend(cands);
+    // Fill ids, director and description on the listed search hits (capped per source).
+    if only.is_none() {
+        enrich_listed(&mut found, cfg, http);
+    }
     Ok((m, found))
+}
+
+fn needs_details(m: &Meta) -> bool {
+    let missing = |k: &str| m.get(k).is_none_or(|v| v.is_empty());
+    missing("imdb_id") || missing("director") || missing("description")
+}
+
+fn enrich_listed(found: &mut [(String, Meta)], cfg: &Config, http: &dyn Http) {
+    let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for (src, m) in found.iter_mut() {
+        if !crate::candidates::is_search(src) {
+            continue;
+        }
+        let base = crate::pick::base(src).to_string();
+        let n = seen.entry(base.clone()).or_insert(0);
+        *n += 1;
+        if *n > cfg.candidates.per_source || !needs_details(m) {
+            continue;
+        }
+        if let Ok(d) = crate::pick::details(&base, m, cfg, http) {
+            for k in [
+                "imdb_id",
+                "tmdb_id",
+                "thetvdb_id",
+                "director",
+                "description",
+                "title",
+                "year",
+            ] {
+                if m.get(k).is_none_or(|v| v.is_empty())
+                    && let Some(v) = d.get(k).filter(|v| !v.is_empty())
+                {
+                    m.insert(k.into(), v.clone());
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

@@ -435,24 +435,36 @@ stale_after_days = 7
 
 [candidates]
 # When sources agree, the candidate list is view-only ("Sources agree; showing for review").
-# When they disagree, Jack asks you to pick a number (at most one per source; Enter for none).
-# `--dry-run` uses the same prompts and only skips writing. `--pick "1 6"` gives the picks
-# without a prompt. Ask on a terminal only (never in a pipe or for another windup).
+# When they disagree, Jack asks you to pick a number (at most one per source; numbers may
+# be separated by spaces, commas, or both; Enter for none). `--dry-run` uses the same
+# prompts and only skips writing. `--pick "1 6"` or `--pick 5,23` gives the picks without
+# a prompt. Ask on a terminal only (never in a pipe or for another windup).
+# After a user pick, a review list shows only the picked or agreeing rows ("Your picks and
+# agreeing sources; showing for review"), marked as a user pick and scored 1.00. A user
+# pick plus agreeing ids beats the file's year and date; the earliest-year rule still applies.
 # If sources share an id but list different years, the earliest year is kept; later years
 # are notes, not conflicts, and there is no prompt for a year-only disagreement.
+# The list has a blank line between service groups and between entries.
 ask = true
-# Keep at most this many hits from each source's search list (e.g. tmdb:search). `--limit N`
-# changes it for one run; "more" at the prompt searches again with `more` extra per source.
+# Keep at most this many hits from each source's title search (TMDB, TheTVDB, OMDb, Wikidata,
+# and others). `--limit N` changes it for one run; "more" at the prompt searches again with
+# `more` extra per source. DECIDED (2026-12-03): default 5.
 per_source = 5
 more = 5
 # Left out of the list: Jack can't look these up by id yet, so a pick couldn't be fetched in full.
 unpickable = ["tvmaze", "itunes"]
 
 [embedded]
-# Read the file's own metadata first; it is the truth for facts (not wording) and always kept as
-# source "embedded". A source's value replaces it only when written the same way or when independent
-# evidence (an id, or the user's own word: --name/--year or channel mapping) confirms the same entity; similar
-# wording is not proof. Otherwise the file's value stays, a conflict is recorded and the item stays open.
+# Read the file's own metadata first; it is the truth for facts (not wording) and is kept as
+# source "embedded" unless those tags look wrong. A source's value replaces it only when written
+# the same way or when independent evidence (an id, a user pick, or the user's own word:
+# --name/--year or channel mapping) confirms the same entity; similar wording is not proof.
+# Otherwise the file's value stays, a conflict is recorded and the item stays open.
+# DECIDED (2026-12-03): if the filename names a different title from the embedded tags
+# (similarity under [matching] fuzzy_threshold; a generic stem such as "video" does not
+# count), the tags do not seed the search or the scores, are not counted as a source, and
+# an earlier jack.db record built from them is not reused. A user pick plus agreeing ids
+# beats the file's year and date.
 enabled = true
 
 # Container tag (lowercase, as ffprobe reports it) -> Jack field.

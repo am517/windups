@@ -55,7 +55,11 @@ pub fn tmdb(r: &Value, tv: bool) -> Vec<Meta> {
         } else {
             ("title", "release_date")
         };
-        hit(s(&x[n]), s(&x[d]), &ids, tv)
+        let mut m = hit(s(&x[n]), s(&x[d]), &ids, tv)?;
+        if let Some(o) = s(&x["overview"]).filter(|o| !o.is_empty()) {
+            m.insert("description".into(), o);
+        }
+        Some(m)
     })
     .collect()
 }

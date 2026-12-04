@@ -223,6 +223,17 @@ pub fn details(
             q.thetvdb = hit.get("thetvdb_id").cloned();
             q.thetvdb.clone()
         }
+        "omdb" => {
+            q.imdb = hit.get("imdb_id").cloned();
+            q.imdb.clone()
+        }
+        "wikidata" => {
+            q.wikidata = hit.get("wikidata_id").cloned();
+            if q.wikidata.is_none() {
+                q.imdb = hit.get("imdb_id").cloned();
+            }
+            q.wikidata.clone().or_else(|| q.imdb.clone())
+        }
         _ => return Err(format!("{source} has no lookup by id in Jack yet")),
     };
     if id.is_none_or(|i| i.is_empty()) {
@@ -276,6 +287,29 @@ impl List {
     pub fn marked(&self, found: &[(String, Meta)], chosen: &Meta) -> Vec<String> {
         self.lines_for(found, Some(chosen))
     }
+    /// After a user pick: keep only rows the user picked, or that share an id with `chosen`.
+    pub fn only_picked_or_agreeing(&self, found: &[(String, Meta)], chosen: &Meta) -> List {
+        let mut out = List {
+            groups: vec![],
+            not_found: vec![],
+        };
+        for (src, rows) in &self.groups {
+            let kept: Vec<Row> = rows
+                .iter()
+                .filter(|r| {
+                    found.get(r.index).is_some_and(|(_, m)| {
+                        m.get("user_pick").is_some_and(|v| v == "true") || is_chosen(m, Some(chosen))
+                    })
+                })
+                .cloned()
+                .collect();
+            if !kept.is_empty() {
+                out.groups.push((src.clone(), kept));
+            }
+        }
+        out
+    }
+
     /// The lines to show, once (no chosen mark).
     pub fn lines(&self) -> Vec<String> {
         self.lines_for(&[], None)
@@ -284,16 +318,25 @@ impl List {
     /// Grouped by service, a blank line between candidates, ids/director/description under each.
     pub fn lines_for(&self, found: &[(String, Meta)], chosen: Option<&Meta>) -> Vec<String> {
         let mut v = vec![];
-        for (src, rows) in &self.groups {
+        for (gi, (src, rows)) in self.groups.iter().enumerate() {
+            if gi > 0 {
+                v.push(String::new());
+            }
             v.push(format!("{src}:"));
             for (i, r) in rows.iter().enumerate() {
                 if i > 0 {
                     v.push(String::new());
                 }
-                let star = found
-                    .get(r.index)
-                    .is_some_and(|(_, m)| is_chosen(m, chosen));
-                let mark = if star { " *" } else { "" };
+                let row_meta = found.get(r.index).map(|(_, m)| m);
+                let star = row_meta.is_some_and(|m| is_chosen(m, chosen));
+                let user_pick = row_meta.is_some_and(|m| m.get("user_pick").is_some_and(|v| v == "true"));
+                let mark = if user_pick {
+                    " * user pick"
+                } else if star {
+                    " *"
+                } else {
+                    ""
+                };
                 v.push(format!("    {n}. {text}{mark}", n = r.n, text = r.text));
                 if let Some(ids) = &r.ids {
                     v.push(format!("        ids: {ids}"));
@@ -397,6 +440,7 @@ mod tests {
                 "thetvdb:",
                 "    1. Mountain (2017) - score 1.00",
                 "        ids: thetvdb 27498",
+                "",
                 "tmdb:",
                 "    2. Brokeback Mountain (2005) - score 0.44",
                 "        ids: tmdb 142",
@@ -496,5 +540,12 @@ mod tests {
         assert!(text.contains("        ids: imdb tt6203570"), "{text}");
         assert!(!text.contains("? (?)"), "{text}");
         assert!(!text.contains("score 0.00"), "{text}");
+    }
+
+    #[test]
+    fn commas_and_spaces_both_parse() {
+        let l = list("Mountain", &found());
+        assert_eq!(l.parse("1,3"), Ok(vec![0, 2]));
+        assert_eq!(l.parse("1, 3"), l.parse("1 3"));
     }
 }

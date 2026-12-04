@@ -80,7 +80,7 @@ pub(crate) struct Cli {
     #[arg(long)]
     pub(crate) movie: bool,
     /// Candidate picks, as numbered in the list Jack shows: at most one per source,
-    /// separated by spaces (e.g. `--pick "1 6"`; `--pick 0` picks none). No prompt is shown.
+    /// separated by spaces, commas, or both (e.g. `--pick "1 6"` or `--pick 5,23`; `--pick 0` picks none). No prompt is shown.
     #[arg(long, value_name = "NUMBERS")]
     pub(crate) pick: Option<String>,
     /// Search-list hits kept per source for this run (default `[candidates] per_source`, 5)

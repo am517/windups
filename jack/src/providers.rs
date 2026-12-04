@@ -654,7 +654,7 @@ impl Tmdb<'_> {
             self.get(
                 &format!("/{}/{id}", if tv { "tv" } else { "movie" }),
                 &[
-                    ("append_to_response", "external_ids,images".into()),
+                    ("append_to_response", "external_ids,credits,images".into()),
                     (
                         "include_image_language",
                         format!("{},null", self.cfg.image_language),
@@ -721,6 +721,16 @@ impl Tmdb<'_> {
             "imdb_id",
             s(&d["imdb_id"]).or_else(|| s(&d["external_ids"]["imdb_id"])),
         );
+        let directors: Vec<String> = d["credits"]["crew"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|c| c["job"].as_str() == Some("Director"))
+            .filter_map(|c| s(&c["name"]))
+            .collect();
+        if !directors.is_empty() {
+            m.insert("director".into(), directors.join(", "));
+        }
         if tv {
             put(&mut m, "tmdb_series_id", Some(id.clone()));
             m.insert("kind".into(), "episode".into());
@@ -976,11 +986,9 @@ impl Tvdb<'_> {
             };
             return Ok(Some(self.movie_record(&id, &d)));
         }
-        if q.kind.as_deref() == Some("movie") {
+        // Movies, and files whose kind is not known to be TV: search TheTVDB movies by title.
+        if q.kind.as_deref() == Some("movie") || !q.is_tv() {
             return self.movie(q, cands);
-        }
-        if !q.is_tv() {
-            return Ok(None);
         }
         let series = match q.thetvdb.as_deref() {
             Some(x) if x.contains("/series/") => {
@@ -1150,6 +1158,44 @@ pub struct Omdb<'a> {
 impl Provider for Omdb<'_> {
     fn name(&self) -> &'static str {
         "omdb"
+    }
+    /// Title search (`s=`) lists several hits. A known imdb id still looks up that one work.
+    fn lookup_all(&self, q: &Query) -> Result<(Option<Meta>, Vec<Meta>), String> {
+        let one = self.lookup(q)?;
+        if q.title.is_empty() {
+            return Ok((one, vec![]));
+        }
+        if self.cfg.api_key.is_empty() {
+            return Ok((one, vec![]));
+        }
+        let url = format!(
+            "{}?apikey={}&s={}&type={}",
+            self.cfg.base_url,
+            enc(&self.cfg.api_key),
+            enc(&strip_year_suffix(&strip_country_suffix(&q.title))),
+            if q.is_tv() { "series" } else { "movie" }
+        );
+        let d = match self.http.get(&url, &[]) {
+            Ok(d) => d,
+            Err(_) => return Ok((one, vec![])),
+        };
+        let mut cands = Vec::new();
+        for x in d["Search"].as_array().into_iter().flatten() {
+            let mut m = Meta::new();
+            put(&mut m, "title", s(&x["Title"]));
+            put(
+                &mut m,
+                "year",
+                s(&x["Year"]).map(|y| y.chars().take(4).collect()),
+            );
+            put(&mut m, "imdb_id", s(&x["imdbID"]));
+            m.insert(
+                "kind".into(),
+                if q.is_tv() { "show" } else { "movie" }.into(),
+            );
+            cands.push(m);
+        }
+        Ok((one, cands))
     }
     fn lookup(&self, q: &Query) -> Result<Option<Meta>, String> {
         if self.cfg.api_key.is_empty() {
@@ -1841,9 +1887,21 @@ mod tests {
                 .iter()
                 .any(|c| c.contains("\"pin\":\"1234\""))
         );
-        // movies are skipped; missing keys give clear errors
+        // a title with no kind searches TheTVDB movies; an empty search is no match
+        let h2 = FakeHttp::new(vec![
+            ("/login", json!({"data":{"token":"T"}})),
+            ("/search?type=movie", json!({"data":[]})),
+        ]);
+        let t2 = Tvdb::new(
+            TvdbCfg {
+                api_key: "k".into(),
+                base_url: "http://v".into(),
+                ..Default::default()
+            },
+            &h2,
+        );
         assert!(
-            t.lookup(&Query {
+            t2.lookup(&Query {
                 title: "X".into(),
                 ..Default::default()
             })

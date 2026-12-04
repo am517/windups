@@ -139,6 +139,46 @@ impl Provider for Wikidata<'_> {
         };
         self.entity(&qid, false)
     }
+
+    /// Several title hits, each loaded in full (label, year, director, description, ids).
+    fn lookup_all(&self, q: &Query) -> Result<(Option<Meta>, Vec<Meta>), String> {
+        let one = self.lookup(q)?;
+        if q.title.is_empty() {
+            return Ok((one, vec![]));
+        }
+        let (lang, _) = langs(&self.cfg);
+        let r = match self.api(&format!(
+            "action=wbsearchentities&search={}&language={}&uselang={}&type=item&limit=10",
+            enc(&q.title),
+            enc(&lang),
+            enc(&lang),
+        )) {
+            Ok(r) => r,
+            Err(_) => return Ok((one, vec![])),
+        };
+        let ids: Vec<String> = r["search"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|h| s(&h["id"]))
+            .collect();
+        if ids.is_empty() {
+            return Ok((one, vec![]));
+        }
+        let ents = self.api(&format!(
+            "action=wbgetentities&props=claims%7Csitelinks%7Clabels%7Cdescriptions&languages={}&languagefallback=1&ids={}",
+            language_query(&self.cfg),
+            enc(&ids.join("|"))
+        ))?;
+        let mut cands = Vec::new();
+        for id in ids {
+            if let Some(m) = self.meta_of(&id, &ents["entities"][&id])? {
+                cands.push(m);
+            }
+        }
+        let one = one.or_else(|| cands.first().cloned());
+        Ok((one, cands))
+    }
 }
 
 impl Wikidata<'_> {

@@ -61,6 +61,28 @@ pub fn hear(tags: &Meta) -> Heard {
     heard
 }
 
+
+/// Filename stems that don't name a work, so they can't contradict the file's tags.
+fn generic_filename(title: &str) -> bool {
+    matches!(
+        crate::similarity::norm(title).as_str(),
+        "video" | "movie" | "film" | "untitled" | "download" | "file"
+    )
+}
+
+/// The file's tags look wrong when the filename names a different title (similarity under
+/// `threshold`). Those tags must not seed the search or the scores. A generic filename
+/// ("video") does not count as a contradiction.
+pub fn contradicted_by_filename(filename_title: &str, heard: &Heard, threshold: f64) -> bool {
+    let Some(name) = heard.name.as_deref().filter(|n| !n.is_empty()) else {
+        return false;
+    };
+    if filename_title.trim().is_empty() || generic_filename(filename_title) {
+        return false;
+    }
+    crate::similarity::score(filename_title, name) < threshold
+}
+
 /// Embedded values fill blanks left by the filename. Callers apply explicit flags afterwards.
 pub fn fill(query: &mut Query, heard: &Heard) {
     if let Some(name) = &heard.name {
@@ -194,5 +216,20 @@ mod tests {
         let heard = hear(&tags);
         assert!(!heard.trusted_id());
         assert_eq!(heard.name.as_deref(), Some("The Matrix"));
+    }
+}
+
+#[cfg(test)]
+mod filename_tests {
+    use super::*;
+
+    #[test]
+    fn filename_contradicts_wrong_embedded_title() {
+        let tags: Meta = [("title".into(), "Brokeback Mountain".into())].into();
+        let heard = hear(&tags);
+        assert!(contradicted_by_filename("Mountain", &heard, 0.90));
+        assert!(!contradicted_by_filename("video", &heard, 0.90));
+        let same: Meta = [("title".into(), "Mountain".into())].into();
+        assert!(!contradicted_by_filename("Mountain", &hear(&same), 0.90));
     }
 }

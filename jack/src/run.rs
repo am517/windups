@@ -1309,4 +1309,96 @@ mod tests {
         );
         assert!(!out.contains("usage"), "{out}");
     }
+
+    /// Wrong embedded Brokeback tags, no id flag, filename Mountain. The filename wins the
+    /// search. A comma pick of the right film is confirmed (score 1.00) and beats the file's year.
+    #[cfg(unix)]
+    #[test]
+    fn wrong_embedded_tags_do_not_seed_search_and_a_comma_pick_wins() {
+        use serde_json::json;
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let probe = d.path().join("ffprobe");
+        fs::write(
+            &probe,
+            "#!/bin/sh\necho '{\"format\":{\"tags\":{\"title\":\"Brokeback Mountain\",\"date\":\"2018-09-01\",\"year\":\"2018\",\"IMDB_ID\":\"tt0388795\",\"TMDB_ID\":\"142\"}}}'\n",
+        )
+        .unwrap();
+        fs::set_permissions(&probe, fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = d.path().join("c.toml");
+        fs::write(
+            &cfg,
+            format!(
+                "[store]\nenabled = false\n[archive]\nsync_target = \"none\"\n\
+                 [online]\nffprobe = {:?}\n\
+                 [candidates]\nper_source = 5\n\
+                 [providers]\norder = [\"tmdb\", \"thetvdb\", \"omdb\"]\n\
+                 [providers.tmdb]\nread_token = \"t\"\nbase_url = \"http://tmdb\"\n\
+                 [providers.thetvdb]\napi_key = \"k\"\nbase_url = \"http://tvdb\"\n\
+                 [providers.omdb]\napi_key = \"o\"\nbase_url = \"http://omdb/\"\n",
+                probe.to_str().unwrap()
+            ),
+        )
+        .unwrap();
+        let file = d.path().join("Mountain.mp4");
+        fs::write(&file, "x").unwrap();
+        let h = providers::fake::FakeHttp::new(vec![
+            (
+                "/search/movie",
+                json!({"results":[
+                    {"id":142,"title":"Brokeback Mountain","release_date":"2005-12-09","overview":"Brokeback"},
+                    {"id":462145,"title":"Mountain","release_date":"2017-11-30","overview":"Peaks"}]}),
+            ),
+            (
+                "/movie/462145",
+                json!({"id":462145,"title":"Mountain","release_date":"2017-11-30","imdb_id":"tt6203570","overview":"Peaks","credits":{"crew":[{"job":"Director","name":"Jennifer Peedom"}]}}),
+            ),
+            (
+                "/movie/142",
+                json!({"id":142,"title":"Brokeback Mountain","release_date":"2005-12-09","imdb_id":"tt0388795"}),
+            ),
+            ("/login", json!({"data":{"token":"T"}})),
+            (
+                "/search?type=movie",
+                json!({"data":[{"tvdb_id":"27498","name":"Mountain","year":"2017"}]}),
+            ),
+            (
+                "/movies/27498/extended",
+                json!({"data":{"remoteIds":[{"sourceName":"IMDB","id":"tt6203570"},{"sourceName":"TheMovieDB.com","id":"462145"}]}}),
+            ),
+            ("/movies/27498/translations", json!({"data":{}})),
+            (
+                "/movies/27498",
+                json!({"data":{"id":27498,"name":"Mountain","year":"2017","overview":"Peaks"}}),
+            ),
+            (
+                "s=Mountain",
+                json!({"Search":[{"Title":"Mountain","Year":"2017","imdbID":"tt6203570"},{"Title":"Brokeback Mountain","Year":"2005","imdbID":"tt0388795"}],"Response":"True"}),
+            ),
+            (
+                "i=tt6203570",
+                json!({"Title":"Mountain","Year":"2017","imdbID":"tt6203570","Director":"Jennifer Peedom","Plot":"Peaks","Response":"True"}),
+            ),
+        ]);
+        let c = cli(&[
+            file.to_str().unwrap(),
+            "--config",
+            cfg.to_str().unwrap(),
+            "--movie",
+            "--pick",
+            "2,3",
+        ]);
+        let (out, _, _) = run(&c, &h).unwrap();
+        assert!(
+            !h.calls.borrow().iter().any(|c| c.contains("/movie/142") && c.contains("find")),
+            "{:?}",
+            h.calls.borrow()
+        );
+        assert!(out.contains("picked:"), "{out}");
+        assert!(out.contains("identified: Mountain (2017)"), "{out}");
+        assert!(!out.contains("identified: Mountain (2018)"), "{out}");
+        assert!(!out.contains("keeping the file's value"), "{out}");
+        let attention = out.matches("need attention").count() + out.matches("needs attention").count();
+        assert!(attention <= 1, "duplicate attention: {out}");
+    }
 }

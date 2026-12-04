@@ -70,6 +70,26 @@ pub(crate) fn process(
         }
         p => p,
     };
+    // Tags the filename contradicts are low trust, so an earlier record built from them
+    // is not reused: look the file up again from the filename.
+    let plan = if !s.has_id() && !own.is_empty() {
+        let filename = guessed
+            .as_ref()
+            .map(|q| q.title.clone())
+            .unwrap_or_default();
+        let heard = crate::embedded_input::hear(&own);
+        if crate::embedded_input::contradicted_by_filename(
+            &filename,
+            &heard,
+            crate::similarity::threshold(cfg.matching.fuzzy_threshold),
+        ) {
+            crate::reuse::Plan::Fresh
+        } else {
+            plan
+        }
+    } else {
+        plan
+    };
     let note = crate::reuse::report(&plan);
     if !note.is_empty() {
         let _ = writeln!(out, "    {note}");
@@ -207,7 +227,13 @@ pub(crate) fn process(
             }
         }
     };
-    if unresolved {
+    // Don't record "needs attention" before a person can pick: a later pick would leave
+    // two contradictory notes for the same file.
+    let will_ask = unresolved
+        && !crate::escalate::sammy_available()
+        && !cfg.windup
+        && (cfg.picks.is_some() || (cfg.candidates.ask && crate::offer::person_is_here()));
+    if unresolved && !will_ask {
         // deterministic rules could not decide: escalate with everything known
         let (r, d) = (
             meta.get("unresolved_reason").cloned().unwrap_or_default(),
@@ -236,7 +262,7 @@ pub(crate) fn process(
             } else {
                 None
             };
-        unresolved = !pick(
+        let settled = pick(
             cfg,
             &mut meta,
             &mut found,
@@ -245,6 +271,20 @@ pub(crate) fn process(
             prompt,
             out,
         );
+        unresolved = !settled;
+        if settled {
+            // The earlier "sources disagree" note is stale once the user picked.
+            hk.open.retain(|i| i.file != file);
+            for k in ["resolution", "unresolved_reason", "unresolved_detail"] {
+                meta.remove(k);
+            }
+        } else if will_ask {
+            let (r, d) = (
+                meta.get("unresolved_reason").cloned().unwrap_or_default(),
+                meta.get("unresolved_detail").cloned().unwrap_or_default(),
+            );
+            hk.settle(Step::Match, &file, &r, &d, &mut meta, &found, false, out);
+        }
     }
     // the user's id outranks the file's tags: tags that disagree with it look wrong
     let user_anchor = s.has_id();
@@ -278,8 +318,19 @@ pub(crate) fn process(
         });
     let user_named = s.name.is_some() && s.year.is_some();
     let ev = crate::facts::evidence(&meta, &own, id_flag || by_site_id, user_named);
+    let user_picked = meta.get("user_pick").is_some_and(|v| v == "true");
+    let filename_title = guessed
+        .as_ref()
+        .map(|q| q.title.as_str())
+        .unwrap_or("");
+    let embedded_low_trust = !own.is_empty()
+        && crate::embedded_input::contradicted_by_filename(
+            filename_title,
+            &crate::embedded_input::hear(&own),
+            crate::similarity::threshold(cfg.matching.fuzzy_threshold),
+        );
     if !own.is_empty() {
-        if !unresolved && !user_anchor {
+        if !unresolved && !user_anchor && !user_picked && !embedded_low_trust {
             // the file's facts stand unless independent evidence confirms the source means the same thing
             if let Some(e) = ev {
                 meta.insert("evidence".into(), e.into());
@@ -322,7 +373,15 @@ pub(crate) fn process(
                 }
             }
         }
-        found.push(("embedded".into(), own));
+        if embedded_low_trust {
+            let _ = writeln!(
+                out,
+                "    file tags look wrong: the filename contradicts them; not used and not counted as a source"
+            );
+            meta.insert("suspect_file_tags".into(), "filename contradicts embedded tags".into());
+        } else {
+            found.push(("embedded".into(), own));
+        }
     }
     // the user's own word is used, but recorded as theirs (Sammy can review it later)
     if matches!(ev, Some("user") | Some("channel")) && !unresolved {
@@ -408,12 +467,24 @@ pub(crate) fn process(
     }
     // Jack chose himself: a person may look at the candidates, the chosen ones marked
     if !cfg.windup && cfg.candidates.ask && crate::offer::person_is_here() {
-        let list = crate::pick::list_without(title, &found, &cfg.candidates.unpickable);
-        crate::offer::show_chosen(&list.marked(&found, &meta), &mut || {
+        let mut list = crate::pick::list_without(title, &found, &cfg.candidates.unpickable);
+        let picked = found
+            .iter()
+            .any(|(_, m)| m.get("user_pick").is_some_and(|v| v == "true"))
+            || meta.get("user_pick").is_some_and(|v| v == "true");
+        if picked {
+            list = list.only_picked_or_agreeing(&found, &meta);
+        }
+        let label = if picked {
+            "Your picks and agreeing sources; showing for review."
+        } else {
+            "Sources agree; showing for review."
+        };
+        crate::offer::show_chosen_labeled(&list.marked(&found, &meta), &mut || {
             let mut line = String::new();
             let _ = std::io::stdin().read_line(&mut line);
             line
-        });
+        }, label);
     }
     if print {
         print_meta(path, s, cfg, &meta, pr);
@@ -656,9 +727,9 @@ pub(crate) fn pick(
     match crate::decide::picked(&rows, &crate::decide::Rules::from(&cfg.matching)) {
         crate::decide::Decision::Sure { .. } => {
             let mut m = crate::sorter::merge(&rows, &cfg.merge);
-            if let Some(sc) = meta.get("match_score") {
-                m.insert("match_score".into(), sc.clone());
-            }
+            // A user pick confirms the candidate: score 1.00, marked as the user's pick.
+            m.insert("match_score".into(), "1.0000".into());
+            m.insert("user_pick".into(), "true".into());
             m.insert("evidence".into(), "user".into());
             let names: Vec<&str> = rows.iter().map(|(s, _)| s.as_str()).collect();
             let asserted: Meta = ["show", "title", "year"]
@@ -683,9 +754,16 @@ pub(crate) fn pick(
                 }
             );
             // the fetched details join the record's sources
+            for &i in &picks {
+                found[i].1.insert("match_score".into(), "1.0000".into());
+                found[i].1.insert("user_pick".into(), "true".into());
+            }
             for (s, d) in &rows {
-                if !found.iter().any(|(fs, fm)| fs == s && fm == d) {
-                    found.push((s.clone(), d.clone()));
+                let mut d = d.clone();
+                d.insert("match_score".into(), "1.0000".into());
+                d.insert("user_pick".into(), "true".into());
+                if !found.iter().any(|(fs, fm)| fs == s && fm == &d) {
+                    found.push((s.clone(), d));
                 }
             }
             *meta = m;

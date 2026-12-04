@@ -38,7 +38,7 @@ pub fn choose(
         eprintln!("{line}");
     }
     eprintln!(
-        "Sources disagree; pick a number (at most one per source; numbers separated by spaces; Enter for none{}):",
+        "Sources disagree; pick a number (at most one per source; numbers separated by spaces, commas, or both; Enter for none{}):",
         if more {
             "; \"more\" for more results"
         } else {
@@ -55,6 +55,14 @@ pub fn choose(
 /// labelled "Sources agree; showing for review." Chosen rows are marked `*`. Nothing is picked
 /// here. `--dry-run` uses the same prompts and only skips writing.
 pub fn show_chosen(lines: &[String], read: &mut dyn FnMut() -> String) -> bool {
+    show_chosen_labeled(lines, read, "Sources agree; showing for review.")
+}
+
+pub fn show_chosen_labeled(
+    lines: &[String],
+    read: &mut dyn FnMut() -> String,
+    label: &str,
+) -> bool {
     if lines.is_empty() {
         return false;
     }
@@ -66,7 +74,7 @@ pub fn show_chosen(lines: &[String], read: &mut dyn FnMut() -> String) -> bool {
     for line in lines {
         eprintln!("{line}");
     }
-    eprintln!("Sources agree; showing for review.");
+    eprintln!("{label}");
     true
 }
 
