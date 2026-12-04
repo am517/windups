@@ -19,3 +19,9 @@ Kate is the image windup. Drafted Nov 26, 2026 from existing sources only; updat
 2. **Embed JPEG**: what maximum size/dimensions and quality? PNG sources re-encoded to JPEG, or embedded as PNG (MP4 allows PNG)?
 3. **Where the archive lives.** **DECIDED (2026-12-03):** the JPEG XL archive lives in Kate's own folder by default, and the location and folder structure are configurable. Files stay user-accessible (coding_guidelines §4).
 4. **Who calls her**: Jack after fetching art, Lauren before embedding, or both?
+
+## 4. What exists now
+- Binary `kate` with `archive [--config PATH] [--dry-run] FILE...`.
+- JPEG sources only, lossless JPEG recompression via local `cjxl` (`--lossless_jpeg=1`). Nothing is downloaded.
+- Archive folder: `[archive] dir`, default `<kate data folder>/archive/`.
+- A Homebrew formula `Formula/kate.rb` (depends on jpeg-xl) is drafted in the local tap checkout only and is not pushed.

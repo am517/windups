@@ -1,0 +1,10 @@
+# Kate's tweakables. No keys.
+
+[archive]
+# Empty = <kate data folder>/archive/
+# User-accessible. Set this to choose another folder (coding_guidelines §4).
+dir = ""
+# Local JPEG XL encoder. Detected at runtime; never downloaded.
+encoder = "cjxl"
+# Lossless JPEG recompression (the JPEG bytes are kept inside the JPEG XL file).
+lossless_jpeg = true

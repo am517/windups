@@ -1,6 +1,14 @@
-//! Kate, the image windup (stub). Converts artwork: JPEG for embedding in media files (players
-//! read it everywhere), JPEG XL for the archive (smaller, lossless from JPEG).
+//! Kate, the image windup. Converts artwork: JPEG for embedding in media files (players read it
+//! everywhere), JPEG XL for the archive (smaller, lossless from JPEG).
+//!
+//! `kate archive` stores a JPEG as lossless JPEG XL with a local `cjxl`. The source is never
+//! altered. Non-JPEG sources are refused until that choice is decided. The archive folder defaults
+//! to `<kate data folder>/archive` and is set with `[archive] dir`.
 use std::path::{Path, PathBuf};
+
+pub mod archive;
+pub mod cli;
+pub mod config;
 
 pub const PROFILE: &str = include_str!("../PROFILE.toml");
 
@@ -16,7 +24,7 @@ pub trait Converter {
     fn convert(&self, src: &Path, to: Target) -> Result<PathBuf, String>;
 }
 
-/// Stub: converts nothing yet.
+/// Stub: converts nothing yet. The archive path is `kate archive` (see `archive`).
 pub struct NoConverter;
 
 impl Converter for NoConverter {

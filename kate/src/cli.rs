@@ -1,0 +1,114 @@
+//! Parse `kate archive [--config PATH] [--dry-run] FILE...`.
+use crate::archive;
+use crate::config::Config;
+use std::path::PathBuf;
+
+pub const COMMAND_LINE: &str =
+    "kate archive [--config PATH] [--dry-run] FILE... | kate -h [-j] | -V";
+
+pub fn usage() -> String {
+    format!("usage: {COMMAND_LINE}\n")
+}
+
+struct Request {
+    files: Vec<PathBuf>,
+    config: Option<PathBuf>,
+    dry_run: bool,
+}
+
+fn parse(args: &[String]) -> Result<Request, String> {
+    let mut files = Vec::new();
+    let mut config = None;
+    let mut dry_run = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--dry-run" | "-n" => dry_run = true,
+            "--config" => {
+                let v = args.get(i + 1).ok_or("--config needs a path")?;
+                config = Some(PathBuf::from(v));
+                i += 1;
+            }
+            a if a.starts_with('-') => return Err(format!("unknown flag {a}")),
+            a => files.push(PathBuf::from(a)),
+        }
+        i += 1;
+    }
+    if files.is_empty() {
+        return Err("give at least one image file".into());
+    }
+    Ok(Request {
+        files,
+        config,
+        dry_run,
+    })
+}
+
+/// Run `archive`. Returns the report text.
+pub fn run_archive(args: &[String]) -> Result<String, String> {
+    let r = parse(args)?;
+    let cfg = Config::load(r.config.as_deref())?;
+    let mut out = String::new();
+    let mut failed = false;
+    for f in &r.files {
+        match archive::archive(&cfg, f, r.dry_run) {
+            Ok(s) => out.push_str(&s),
+            Err(e) => {
+                failed = true;
+                out.push_str(&format!("refused: {e}\n"));
+            }
+        }
+    }
+    if failed && out.lines().all(|l| l.starts_with("refused:")) {
+        return Err(out.trim_end().to_string());
+    }
+    Ok(out)
+}
+
+/// Entry used by `main`. Exit 0 ok, 2 usage or refusal.
+pub fn main(args: &[String]) -> i32 {
+    if let Some(as_json) = windups::base::help::requested(args) {
+        let commands = [(
+            "archive",
+            "store a JPEG as lossless JPEG XL in Kate's archive (archive [--config PATH] [--dry-run] FILE...)",
+        )];
+        let v = env!("CARGO_PKG_VERSION");
+        if as_json {
+            println!(
+                "{}",
+                windups::base::help::json(crate::PROFILE, v, &commands)
+            );
+        } else {
+            print!(
+                "{}",
+                windups::base::help::human(crate::PROFILE, v, COMMAND_LINE, &commands)
+            );
+        }
+        return 0;
+    }
+    let (flags, rest) = windups::base::flags::Flags::take(args);
+    if rest.iter().any(|a| a == "-V" || a == "--version") {
+        println!("kate {}", env!("CARGO_PKG_VERSION"));
+        return 0;
+    }
+    let mut sub = rest.get(1..).unwrap_or(&[]).to_vec();
+    if flags.dry_run {
+        sub.push("--dry-run".into());
+    }
+    match rest.first().map(String::as_str) {
+        Some("archive") => match run_archive(&sub) {
+            Ok(s) => {
+                print!("{s}");
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        },
+        _ => {
+            eprint!("{}", usage());
+            2
+        }
+    }
+}

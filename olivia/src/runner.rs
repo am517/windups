@@ -87,13 +87,18 @@ pub fn run(p: &Plan) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|_| "output_not_utf8".into())
 }
 
-/// Default subtitles directory: configured path, or `<folder>/subtitles`.
-pub fn subtitles_dir(cfg: &Config, folder: &Path) -> PathBuf {
-    if cfg.files.subtitles_dir.is_empty() {
-        folder.join("subtitles")
-    } else {
-        PathBuf::from(&cfg.files.subtitles_dir)
+/// Where Olivia saves subtitle files.
+/// Configured `[files] subtitles_dir`, else `<olivia data folder>/subtitles`.
+/// The default is inside Olivia's folder, so saved files stay user-accessible.
+pub fn subtitles_dir(cfg: &Config) -> PathBuf {
+    if !cfg.files.subtitles_dir.is_empty() {
+        return PathBuf::from(&cfg.files.subtitles_dir);
     }
+    let layout = windups::base::layout::resolve(
+        "olivia",
+        &windups::base::layout::Probe::real("olivia", None),
+    );
+    layout.dir.join("subtitles")
 }
 
 #[cfg(test)]
@@ -127,6 +132,16 @@ mod tests {
         let e = plan(&cfg, Path::new("talk.mp4"), "parakeet-tdt-0.6b-v3", "en", 5).unwrap_err();
         assert!(e.contains("never downloads"), "{e}");
         assert_eq!(cfg.diarizer_for(5), "pyannote-community-1");
+    }
+
+    #[test]
+    fn subtitles_default_is_inside_olivias_folder() {
+        let cfg = Config::load(None).unwrap();
+        let dir = subtitles_dir(&cfg);
+        assert!(dir.ends_with("olivia/subtitles"), "{}", dir.display());
+        let mut cfg = cfg;
+        cfg.files.subtitles_dir = "/tmp/chosen-subs".into();
+        assert_eq!(subtitles_dir(&cfg), Path::new("/tmp/chosen-subs"));
     }
 
     fn which_missing(name: &str) -> bool {

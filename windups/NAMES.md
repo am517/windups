@@ -72,6 +72,7 @@ None yet.
 | Rover | refines other windups within their profiles; never applies unreviewed | Restless | stub | — | 2026-10-28 |
 | Beth | trains LoRAs from each windup's training phrases and parameters | Empathetic | stub | — | 2026-11-05 |
 | Olivia | subtitles: timestamped speech-to-text when they are missing | Perky | stub | — | 2026-11-27 |
+| George | backups: receives each windup's checked snapshots and organizes and cares for them outside the windup folders | Wily | stub | — | 2026-11-20 |
 
 ## Proposed names (no crate yet)
 
@@ -79,5 +80,4 @@ Named but not created. A name moves up to the Registry when its windup is create
 
 | Name | Role | Personality | Named | Spec or PR |
 | --- | --- | --- | --- | --- |
-| George | backups: owns backups and organizes each windup's checked snapshots outside the windup folders | Wily | 2026-11-20 | #28 (unmerged) |
 | Charles | downloads: obtains material on demand, only with an outstanding warrant, into Daniel first (PROPOSED) | TBD | 2026-11-27 | docs/charles_spec.md |

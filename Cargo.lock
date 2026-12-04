@@ -579,6 +579,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "george"
+version = "0.1.0"
+dependencies = [
+ "windups",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -831,6 +838,12 @@ dependencies = [
 [[package]]
 name = "kate"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "toml",
+ "windups",
+]
 
 [[package]]
 name = "keyring"
