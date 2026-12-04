@@ -25,3 +25,15 @@ server = "http://127.0.0.1:8080"
 # [bakeoff.files]
 # "multilingual-e5-large" = "~/Library/Application Support/windups/tom/models/multilingual-e5-large.gguf"
 [bakeoff.files]
+
+# Meaning search over packed vectors (the catalog blobs are unchanged).
+[search]
+# Hits to return when a caller does not pass k.
+top_k = 10
+# Unit-normalize each row when the index is built, so a search is a plain dot product.
+normalize = true
+# Keep one packed matrix per model and version, and reuse it on the next query.
+cache = true
+# Exact f32 scan. "binary" and "int8" are reserved for a later prefilter plus
+# f32 rescore; they are not built yet.
+prefilter = "off"

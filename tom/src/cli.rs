@@ -6,7 +6,7 @@ use crate::llama::{self, LlamaBinary, LlamaServer};
 use crate::score::{self, Report};
 use std::path::{Path, PathBuf};
 
-pub const COMMAND_LINE: &str = "tom bakeoff [--config PATH] [--dry-run] [-j] | tom -h [-j]";
+pub const COMMAND_LINE: &str = "tom bakeoff [--config PATH] [--dry-run] [-j] | tom bench-search [--count N] [--dim D] [--queries Q] [--k K] [--config PATH] [-j] | tom -h [-j]";
 
 pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}")

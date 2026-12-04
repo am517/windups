@@ -1,7 +1,11 @@
-//! Tom, the vector windup (stub). Embeds texts (Mary's summary first, else the description) for
-//! meaning search; vectors go to the shared `vectors` table via Daniel.
+//! Tom, the vector windup. Embeds texts (Mary's summary first, else the description) for
+//! meaning search; vectors go to the shared `vectors` table via Daniel. Search uses a packed,
+//! load-once index ([`index`]) with a portable dot product ([`dot`]).
+pub mod bench;
 pub mod cli;
 pub mod config;
+pub mod dot;
+pub mod index;
 pub mod llama;
 pub mod score;
 

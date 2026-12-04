@@ -1,10 +1,11 @@
 # Tom's vector search options
 
-**Recommendation:** do not pick a third-party vector library yet. Keep the exact
-flat scan Tom already has, and tighten it (load the vectors once, precompute
-norms, use SIMD; add int8 or a binary prefilter only if a real library is
-slow). The first later upgrade, if one is needed, is sqlite-vec. Skip Faiss,
-LanceDB, and instant-distance.
+**Recommendation:** do not pick a third-party vector library yet. Tom now
+keeps an exact packed flat scan: vectors for one model and version are loaded
+once, unit-normalized, and searched with a portable (LLVM-vectorized) dot
+product. An int8 or binary prefilter is a documented next step, off by default
+and not built yet. The first later library, if one is needed, is sqlite-vec.
+Skip Faiss, LanceDB, and instant-distance.
 
 ## Do we still need to pick a library?
 
@@ -14,14 +15,14 @@ Search already works:
 - Vectors are little-endian f32 blobs in the shared `embeddings` table, keyed
   by model id and version. A search never mixes models or versions, so it only
   scans one space.
-- `windups::vectors::search` and Daniel's chunk search walk those rows and rank
-  them by cosine. The same cosine is used in Tom's bake-off scorer.
+- `windups::vectors::search` and Daniel's chunk search still walk those rows
+  and rank them by cosine on every query. Tom's packed index is the path for
+  Tom (the bake-off scorer, and later his own searches).
 - The schema comment already says sqlite-vec can index the same blobs later
   without a schema change.
 
-Tom is still a stub as a full windup (llama.cpp bake-off plus an `Embedder`
-trait). He does not need an approximate index to start storing and searching
-vectors.
+Tom still embeds through llama.cpp (the bake-off plus an `Embedder` trait). He
+does not need an approximate index to start storing and searching vectors.
 
 ## How big will the data be?
 
@@ -48,6 +49,24 @@ Raw storage (vectors only, no graph or SQLite overhead):
 proposed bake-off models are mostly 768-d or 1024-d. f32 at a million 1024-d
 vectors is too big to hold in RAM on a phone; int8 is tight; binary is
 comfortable. A normal computer is fine through 100k f32, and can hold 1M int8.
+
+## What Tom builds now
+
+`tom/src/index.rs` packs one model-and-version into a single `f32` matrix.
+`tom/src/dot.rs` is a portable eight-accumulator inner product (no extra
+crate, no architecture-specific code). Settings live in `[search]` in
+`tom.toml`:
+
+- `top_k` (default 10)
+- `normalize` (default true): unit-normalize on load so a search is a dot
+- `cache` (default true): reuse the packed matrix on the next query
+- `prefilter` (default `"off"`): `"binary"` and `"int8"` are reserved and
+  refused until that prefilter plus an f32 rescore is built
+
+The catalog blobs are not changed. A memory-mapped cache file was skipped: it
+needs a file format and a crate or unsafe mmap, and the in-memory matrix is
+enough through a mid-size library. Run the bench with
+`tom bench-search [--count N] [--dim D] [--queries Q] [--k K] [-j]`.
 
 ## Local benchmark
 
@@ -82,12 +101,37 @@ Reading that:
 
 - 10k is instant even with the current blob-decoding path.
 - 100k is fine on a computer once the matrix is already in memory (tens of
-  milliseconds). Today's per-query blob decode is the slow path (~0.12 s at
-  1024-d), not the lack of an ANN library.
+  milliseconds). Today's per-query blob decode (Daniel and `windups::vectors`)
+  is the slow path (~0.12 s at 1024-d), not the lack of an ANN library.
 - 1M f32 exact search is too slow to feel instant (~0.5 s with AVX2 at
   1024-d, worse on a phone). A binary prefilter (15 ms here) plus a short
   f32 rescore, or int8 with a real SIMD kernel, is the first fix. An
   approximate index is only needed if that is still too slow.
+
+### Before and after, in Tom
+
+The same machine, later on 2026-12-04, running a release `tom bench-search`
+(five queries, top-10, median). **Before** is an in-memory cosine over the
+unpacked rows (the older scan, without SQLite blob decoding). **After** is the
+packed unit-vector index, already loaded. Rankings agreed in every run.
+
+| Count | Dim | Before | After | Load |
+| ----: | --: | -----: | ----: | ---: |
+| 10k   | 384 | 3.82 ms | 1.22 ms | 20 ms |
+| 10k   | 768 | 6.62 ms | 2.39 ms | 39 ms |
+| 10k   | 1024 | 8.73 ms | 2.96 ms | 44 ms |
+| 100k  | 384 | 61.3 ms | 29.4 ms | 177 ms |
+| 100k  | 768 | 103 ms | 56.0 ms | 428 ms |
+| 100k  | 1024 | 132 ms | 71.9 ms | 530 ms |
+| 1M    | 384 | 754 ms | 356 ms | 3.0 s |
+| 1M    | 768 | 1.33 s | 665 ms | 5.0 s |
+| 1M    | 1024 | 1.46 s | 769 ms | 5.4 s |
+
+The packed path is about two times faster than the older in-memory cosine
+once loaded. It is still slower than the earlier explicit-AVX2 prototype,
+because the shipped kernel stays portable. 100k is interactive on a computer.
+1M f32 is still not instant; that is why the prefilter remains a next step,
+not a default.
 
 ## Options
 
@@ -97,16 +141,19 @@ features; those must stay off. If a later suggestion is a Chinese project
 (for example Milvus / Zilliz), it is allowed only when using it gives no money
 or support to China and it does not phone home.
 
-### 1. Flat scan (what Tom has now), with SIMD and optional quantization
+### 1. Flat scan (what Tom has now), with a portable packed dot
 
-- **Memory:** the table above. Keep one in-memory (or memory-mapped) matrix
-  per model and version; do not decode SQLite blobs on every query.
-- **Disk:** the existing SQLite blobs. A sidecar dump of packed f32/int8/bits
-  is optional.
-- **Speed:** as in the bench. Exact results. Inserts are an append.
-- **Build size:** none beyond the code already in the shared crate.
+- **Memory:** the table above. Tom keeps one in-memory packed matrix per
+  model and version (when `[search] cache` is on).
+- **Disk:** the existing SQLite blobs are unchanged. A memory-mapped sidecar
+  is a later step if a device cannot hold the matrix.
+- **Speed:** as in the `tom bench-search` table. Exact results. Rebuilding
+  the index after a new vector is an append-and-rebuild of that model
+  version's matrix (the cache can be invalidated).
+- **Build size:** a few hundred lines in the `tom` crate; no new dependency.
 - **C/C++:** none.
-- **Maintenance:** we own it. The current cosine is clear and already tested.
+- **Maintenance:** we own it. Tests check that rankings match a cosine scan
+  and that a second load reuses the matrix.
 - **License:** our own (project license).
 - **Phone-home / China:** none.
 - **Fit:** this is the right default. It matches "as few dependencies as
@@ -175,16 +222,17 @@ itself. Skip it.
 
 ## Recommendation
 
-Stay with the exact flat scan. Before adding any crate, do three cheap
-improvements in the shared vectors module (and Tom, when he searches):
+Stay with the exact flat scan. Tom now does (1) and (2): a packed matrix per
+model and version, unit vectors (or precomputed norms if `normalize` is off),
+and a portable dot product. `[search] prefilter` is reserved for (3) but
+defaults to off and is not built yet.
 
-1. Load each model-and-version's vectors into one packed matrix (or a
-   memory-mapped file) and reuse it across queries.
-2. Precompute norms, or store unit vectors, and SIMD the dots.
-3. If a real library is large enough to miss an interactive budget on a
-   phone, add int8 storage and/or a binary prefilter with an f32 rescore of
-   the shortlist. Measure accuracy and CPU/storage cost on real-ish samples
-   before keeping either.
+Next, if a real library misses an interactive budget on a phone: add int8
+and/or a binary prefilter with an f32 rescore of the shortlist. Measure
+accuracy and CPU/storage cost on real-ish samples before keeping either. A
+memory-mapped cache file is worth it only if the in-memory matrix does not
+fit. `windups::vectors` and Daniel's chunk search should later use the same
+packed scan (or call Tom) so they do not keep decoding blobs on every query.
 
 Revisit sqlite-vec when the set no longer fits in memory or a SQL-side scan
 is clearly simpler. Revisit hnsw_rs (or usearch, if the toolchain allows) only

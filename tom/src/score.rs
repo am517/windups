@@ -2,6 +2,8 @@
 //! is scored by whether the right passage comes back. The runtime (llama.cpp) and the candidate
 //! models are listed in config; this module does not download or run those models.
 use crate::Embedder;
+use crate::config::SearchCfg;
+use crate::index::{PackedIndex, VectorKey};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -147,36 +149,18 @@ impl Embedder for FakeEmbedder {
     }
 }
 
-/// Cosine similarity; 0 when either vector is empty or the lengths differ.
-fn cosine(a: &[f32], b: &[f32]) -> f32 {
-    if a.len() != b.len() || a.is_empty() {
-        return 0.0;
-    }
-    let mut dot = 0.0;
-    let mut na = 0.0;
-    let mut nb = 0.0;
-    for (x, y) in a.iter().zip(b) {
-        dot += x * y;
-        na += x * x;
-        nb += y * y;
-    }
-    if na == 0.0 || nb == 0.0 {
-        0.0
-    } else {
-        dot / (na.sqrt() * nb.sqrt())
-    }
-}
-
-/// Embed the passages and score each query: a hit if the expected passage is among the top `k`.
+/// Embed the passages once into a packed index, then score each query: a hit if
+/// the expected passage is among the top `k`.
 pub fn run(embedder: &dyn Embedder, set: &PassageSet, top_k: usize) -> Result<Report, String> {
     let k = top_k.max(1);
-    let mut indexed = Vec::new();
+    let mut rows = Vec::new();
     for p in &set.passages {
         let v = embedder
             .embed(&p.text)
             .ok_or_else(|| format!("embed_failed: passage {}", p.id))?;
-        indexed.push((p.id.clone(), v));
+        rows.push((VectorKey::new("passage", p.id.clone()), v));
     }
+    let index = PackedIndex::build(&SearchCfg::default(), rows)?;
     let mut hits = 0usize;
     let mut total = 0usize;
     let mut missed = Vec::new();
@@ -186,16 +170,8 @@ pub fn run(embedder: &dyn Embedder, set: &PassageSet, top_k: usize) -> Result<Re
             let qv = embedder
                 .embed(q)
                 .ok_or_else(|| format!("embed_failed: query {q}"))?;
-            let mut ranked: Vec<(&str, f32)> = indexed
-                .iter()
-                .map(|(id, v)| (id.as_str(), cosine(&qv, v)))
-                .collect();
-            ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            let got: Vec<String> = ranked
-                .into_iter()
-                .take(k)
-                .map(|(id, _)| id.to_string())
-                .collect();
+            let ranked = index.search(&qv, k)?;
+            let got: Vec<String> = ranked.into_iter().map(|h| h.key.owner_id).collect();
             let ok = got.iter().any(|id| id == &p.id);
             if ok {
                 hits += 1;
