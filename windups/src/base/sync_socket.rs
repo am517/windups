@@ -22,7 +22,21 @@ impl SocketTarget {
         }
     }
 
+    /// One request, one answer. If the connection drops (the receiver restarted, or a timeout),
+    /// reconnect once and send the same request again. Daniel's writes are upserts, so a repeat
+    /// does not duplicate a record.
     fn exchange(&mut self, req: &[u8]) -> Result<Response, String> {
+        match self.exchange_once(req) {
+            Ok(r) => Ok(r),
+            Err(first) => {
+                self.conn = None;
+                self.exchange_once(req)
+                    .map_err(|second| format!("{first}; retry after reconnect: {second}"))
+            }
+        }
+    }
+
+    fn exchange_once(&mut self, req: &[u8]) -> Result<Response, String> {
         if self.conn.is_none() {
             let s = std::os::unix::net::UnixStream::connect(&self.path)
                 .map_err(|e| format!("{}: {e}", self.path.display()))?;
@@ -154,6 +168,71 @@ mod tests {
             gone.send("a", "{}"),
             Err(SendError::Unreachable(_))
         ));
+    }
+
+    fn one_response(s: &mut std::os::unix::net::UnixStream, resp: &wire::Response) {
+        let body = serde_json::to_vec(resp).unwrap();
+        let _ = wire::read_frame(s, 1 << 20);
+        let _ = wire::write_frame(s, &body);
+    }
+
+    #[test]
+    fn hello_timeout_is_unreachable_not_an_older_peer() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("slow.sock");
+        let l = UnixListener::bind(&p).unwrap();
+        l.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut held = Vec::new();
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while held.len() < 2 && std::time::Instant::now() < deadline {
+                match l.accept() {
+                    Ok((s, _)) => held.push(s),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        let mut t = SocketTarget::new(p, Duration::from_millis(120), 1 << 20);
+        match t.hello() {
+            Err(SendError::Unreachable(_)) => {}
+            other => panic!("expected unreachable, got {other:?}"),
+        }
+        drop(t);
+        let _ = server.join();
+    }
+
+    #[test]
+    fn a_restart_between_requests_reconnects_once() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("restart.sock");
+        let l = UnixListener::bind(&p).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let hello = wire::Response {
+                hello: Some(crate::base::handshake::local(16, vec![])),
+                ..Default::default()
+            };
+            one_response(&mut s, &hello);
+            drop(s);
+            let (mut s, _) = l.accept().unwrap();
+            let ok = wire::Response {
+                results: vec![wire::Outcome {
+                    id: "a".into(),
+                    ok: true,
+                    detail: String::new(),
+                }],
+                ..Default::default()
+            };
+            one_response(&mut s, &ok);
+        });
+        let mut t = SocketTarget::new(p, Duration::from_secs(2), 1 << 20);
+        assert!(t.hello().unwrap().is_some());
+        assert_eq!(t.send("a", "{}"), Ok(()));
+        drop(t);
+        server.join().unwrap();
     }
 
     #[test]

@@ -51,3 +51,5 @@ The receiver never refuses a record because a field or a reason code is unknown.
 - A record is refused only when required core data is missing or invalid (invalid JSON, or no file).
 
 The sender's own reason vocabulary and the receiver's catalog list do not have to match for sync to succeed.
+
+A timeout or a dropped connection during `hello` is not treated as an older peer. The sender reports the target as unreachable and does not sync. If the connection drops, the sender reconnects once and repeats that request. Daniel stores records with upserts, so a repeated request does not duplicate a record. If the retry also fails, the records stay unsynced for the next `jack sync`.
