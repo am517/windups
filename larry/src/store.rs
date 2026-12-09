@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/002_proposals.sql"),
     include_str!("../schema/003_hash_bands.sql"),
     include_str!("../schema/004_band_spaces.sql"),
+    include_str!("../schema/005_sync_extras.sql"),
 ];
 
 /// Settings for Larry's store (`[store]` in larry.toml).
@@ -56,6 +57,9 @@ impl StoreCfg {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HashRecord {
     pub kind: HashKind,
+    /// The kind's name as received from a peer when this build does not know it
+    /// (`kind` is then [`HashKind::Unknown`]); stored as given, never refused.
+    pub raw_kind: Option<String>,
     pub algo: String,
     /// Settings that produced the value (hash size, sample rate, ...); compared only when equal.
     pub params: String,
@@ -74,6 +78,7 @@ impl HashRecord {
     pub fn whole(kind: HashKind, algo: &str, value: &str) -> Self {
         Self {
             kind,
+            raw_kind: None,
             algo: algo.into(),
             params: String::new(),
             value: value.into(),
@@ -84,6 +89,17 @@ impl HashRecord {
             end_byte: None,
         }
     }
+}
+
+/// A file's identity as stored in `files`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FileInfo {
+    pub path: String,
+    pub size: Option<i64>,
+    /// Seconds since the epoch.
+    pub mtime: Option<i64>,
+    /// image | video | audio | text | other
+    pub kind: String,
 }
 
 /// What recording a file did, for the report.
@@ -141,7 +157,6 @@ impl Store {
         content_hash: Option<&str>,
         hashes: &[HashRecord],
     ) -> Result<Recorded, String> {
-        let p = path.to_string_lossy().into_owned();
         let meta = std::fs::metadata(path).ok();
         let size = meta.as_ref().map(|m| m.len() as i64);
         let mtime = meta
@@ -149,6 +164,25 @@ impl Store {
             .and_then(|m| m.modified().ok())
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs() as i64);
+        let info = FileInfo {
+            path: path.to_string_lossy().into_owned(),
+            size,
+            mtime,
+            kind: kind.into(),
+        };
+        self.record(&info, content_hash, hashes)
+    }
+
+    /// Records a file described by `info` (for example one received from a peer, whose path
+    /// is not on this device) and its hashes in one transaction.
+    pub fn record(
+        &mut self,
+        info: &FileInfo,
+        content_hash: Option<&str>,
+        hashes: &[HashRecord],
+    ) -> Result<Recorded, String> {
+        let p = info.path.clone();
+        let (size, mtime, kind) = (info.size, info.mtime, info.kind.as_str());
         let t = now();
         let tx = self.c.transaction().map_err(|e| e.to_string())?;
         let mut moved_from = None;
@@ -204,7 +238,7 @@ impl Store {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     params![
                         file_id,
-                        h.kind.as_str(),
+                        h.raw_kind.as_deref().unwrap_or(h.kind.as_str()),
                         h.algo,
                         h.params,
                         h.blob.as_ref().map_or_else(
@@ -229,6 +263,24 @@ impl Store {
         })
     }
 
+    /// A stored file's identity.
+    pub fn file_info(&self, file_id: i64) -> Result<FileInfo, String> {
+        self.c
+            .query_row(
+                "SELECT path, size, mtime, kind FROM files WHERE id = ?1",
+                [file_id],
+                |r| {
+                    Ok(FileInfo {
+                        path: r.get(0)?,
+                        size: r.get(1)?,
+                        mtime: r.get(2)?,
+                        kind: r.get(3)?,
+                    })
+                },
+            )
+            .map_err(|e| format!("file {file_id}: {e}"))
+    }
+
     /// Every hash stored for a file id.
     pub fn hashes_of(&self, file_id: i64) -> Result<Vec<HashRecord>, String> {
         let mut st = self
@@ -246,6 +298,7 @@ impl Store {
                 };
                 let (value, blob) = value_of(r, 3)?;
                 Ok(HashRecord {
+                    raw_kind: HashKind::parse(&kind).is_none().then(|| kind.clone()),
                     kind: HashKind::parse(&kind).unwrap_or(HashKind::Unknown),
                     algo: r.get(1)?,
                     params: r.get(2)?,
@@ -327,7 +380,7 @@ mod tests {
         let f = d.path().join("a.bin");
         std::fs::write(&f, b"hello").unwrap();
         let mut s = Store::open(&d.path().join("larry.db"), 5).unwrap();
-        assert_eq!(s.version().unwrap(), 4);
+        assert_eq!(s.version().unwrap(), 5);
         let hs = [
             rec(HashKind::Exact, "blake3", "b3:aa"),
             rec(HashKind::Perceptual, "dhash", "00ff"),

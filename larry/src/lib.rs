@@ -18,6 +18,7 @@ pub mod propose;
 pub mod record;
 pub mod store;
 pub mod subtitle;
+pub mod sync;
 pub mod textsim;
 pub mod tlookalike;
 pub mod video;

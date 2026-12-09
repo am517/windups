@@ -1,6 +1,6 @@
 //! Larry's own vocabulary of hash kinds: what a hash is for. Larry keeps this list himself; a
 //! peer learns which kinds Larry has from the handshake, and Larry stores a peer's unknown kind
-//! as `unknown` with the raw string kept (sync.rs).
+//! under its raw name (read back as [`HashKind::Unknown`] with `raw_kind`; sync.rs).
 
 /// What a stored hash is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
