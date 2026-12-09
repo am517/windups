@@ -21,7 +21,7 @@ pub struct Request {
     pub store: bool,
     /// Change nothing; say what would be stored.
     pub dry_run: bool,
-    /// Also compute image look-alike hashes and propose similar images.
+    /// Also compute look-alike hashes (image, video, audio, text) and propose similar files.
     pub lookalike: bool,
     pub files: Vec<PathBuf>,
 }

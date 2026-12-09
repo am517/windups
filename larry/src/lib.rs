@@ -18,6 +18,7 @@ pub mod record;
 pub mod store;
 pub mod subtitle;
 pub mod textsim;
+pub mod tlookalike;
 pub mod video;
 pub mod vlookalike;
 
@@ -37,6 +38,20 @@ pub struct Config {
     pub image: image::ImageCfg,
     pub video: video::VideoCfg,
     pub audio: audio::AudioCfg,
+    pub text: textsim::TextCfg,
+    pub chunk: chunks::ChunkCfg,
+    pub subtitle: subtitle::SubtitleCfg,
+}
+
+impl Config {
+    /// The text-related settings for the text look-alike pass.
+    pub fn text_cfgs(&self) -> tlookalike::TextCfgs {
+        tlookalike::TextCfgs {
+            text: self.text.clone(),
+            chunk: self.chunk.clone(),
+            subtitle: self.subtitle.clone(),
+        }
+    }
 }
 
 impl Config {

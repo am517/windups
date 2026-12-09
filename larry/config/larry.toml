@@ -88,3 +88,39 @@ max_segment_score = 6.0
 coverage_match = 0.8
 coverage_close = 0.4
 same_duration_ratio = 0.9
+
+# Text look-alikes (text and subtitle files): a minhash sketch of 3-word shingles estimates how
+# much of two texts overlaps. From the benchmark (docs/larry_benchmarks.md, card 5).
+[text]
+enabled = true
+shingle_words = 3
+# 32-bit minimums per text (4 bytes each).
+minhash_size = 128
+# Estimated word overlap for "same" and for "close"; share of the smaller text found in the
+# larger for "excerpt" (clip_of).
+same_jaccard = 0.85
+minhash_jaccard = 0.5
+minhash_containment = 0.6
+# Larger files are not sketched (bytes).
+max_bytes = 16777216
+
+# Content-defined chunks of text files (FastCDC, BLAKE3 per chunk): name the byte ranges that
+# changed between two versions.
+[chunk]
+enabled = true
+min_bytes = 256
+avg_bytes = 1024
+max_bytes = 4096
+
+# Subtitle-text hashes: one hash per cue, aligned by time to find re-timed copies and clips.
+[subtitle]
+enabled = true
+# Cues with fewer words are not hashed.
+min_words = 3
+# Matching cues within this many ms of the found offset count.
+offset_tolerance_ms = 1000
+coverage_match = 0.8
+coverage_close = 0.3
+same_ratio = 0.9
+# Largest frame-rate change tried (0.1 = 10%; 0 = offset only).
+max_rate_change = 0.1

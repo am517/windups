@@ -86,6 +86,12 @@ fn main() {
                 report.push_str(&larry::alookalike::run(
                     &results, &mut store, &cfg.audio, r.dry_run,
                 ));
+                report.push_str(&larry::tlookalike::run(
+                    &results,
+                    &mut store,
+                    &cfg.text_cfgs(),
+                    r.dry_run,
+                ));
                 if r.json {
                     eprintln!("{report}");
                 } else {
