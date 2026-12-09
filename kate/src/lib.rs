@@ -10,6 +10,7 @@ pub mod archive;
 pub mod cli;
 pub mod config;
 pub mod embed;
+pub mod list;
 
 pub const PROFILE: &str = include_str!("../PROFILE.toml");
 

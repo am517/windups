@@ -3,8 +3,7 @@ use crate::archive;
 use crate::config::Config;
 use std::path::PathBuf;
 
-pub const COMMAND_LINE: &str =
-    "kate archive|embed [--config PATH] [--dry-run] FILE... | kate -h [-j] | -V";
+pub const COMMAND_LINE: &str = "kate archive|embed [--config PATH] [--dry-run] FILE... | kate list [--config PATH] [-j] | kate -h [-j] | -V";
 
 pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}\n")
@@ -119,6 +118,10 @@ pub fn main(args: &[String]) -> i32 {
                 "embed",
                 "write a JPEG for embedding, quality and longest side from config (embed [--config PATH] [--dry-run] FILE...)",
             ),
+            (
+                "list",
+                "archived .jxl files in the archive folder, with source and size; read-only (list [--config PATH] [-j])",
+            ),
         ];
         let v = env!("CARGO_PKG_VERSION");
         if as_json {
@@ -146,10 +149,13 @@ pub fn main(args: &[String]) -> i32 {
     match rest.first().map(String::as_str) {
         Some("archive") => finish(run_archive(&sub)),
         Some("embed") => finish(run_embed(&sub)),
+        Some("list") => finish(crate::list::run(&sub, flags.json)),
         _ => {
             eprint!(
                 "{}",
-                missing("no subcommand given; use kate archive FILE... or kate embed FILE...")
+                missing(
+                    "no subcommand given; use kate archive FILE..., kate embed FILE... or kate list"
+                )
             );
             2
         }

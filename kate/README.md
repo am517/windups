@@ -15,3 +15,5 @@ kate -V
 The archive folder defaults to `<kate data folder>/archive/` (macOS: `~/Library/Application Support/Windups/kate/archive/`, Linux: `~/.local/share/windups/kate/archive/`). Set `[archive] dir` in Kate's config to choose another folder. Saved files stay user-accessible.
 
 See `PROFILE.toml`, `config/kate.toml`, and `docs/kate_spec.md`.
+
+- `kate list [--config PATH] [-j]`: read-only. Lists the `.jxl` files in the archive folder (`[archive] dir`, else `<kate folder>/archive`) with size in bytes. Kate does not record the source of an archived copy, so `source` is `not recorded`. A missing archive folder is listed as empty, not created.

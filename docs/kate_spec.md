@@ -25,3 +25,5 @@ Kate is the image windup. Drafted Nov 26, 2026 from existing sources only; updat
 - JPEG sources only, lossless JPEG recompression via local `cjxl` (`--lossless_jpeg=1`). Nothing is downloaded.
 - Archive folder: `[archive] dir`, default `<kate data folder>/archive/`.
 - A Homebrew formula `Formula/kate.rb` (depends on jpeg-xl) is drafted in the local tap checkout only and is not pushed.
+
+- `kate list [--config PATH] [-j]`: read-only. Lists the `.jxl` files in the archive folder (`[archive] dir`, else `<kate folder>/archive`) with size in bytes. Kate does not record the source of an archived copy, so `source` is `not recorded`. A missing archive folder is listed as empty, not created.
