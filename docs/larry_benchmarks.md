@@ -296,3 +296,44 @@ Decisions:
   frames), where the repeated keys are most of the bytes. Not worth the extra format now.
 - **Open:** received hashes are stored but not yet put into the look-alike index (the receiver
   db above has no index rows); the idle pass (card 8) can add them.
+
+## Idle full-hash pass (card 8)
+
+One 629 MB file with only a partial hash, run through the real pass (`larry full-pass`) on an
+8-core box. The file was in the page cache, so the numbers show CPU cost, not disk speed.
+
+| Read cap | Time | Throughput | CPU used | Peak memory |
+|---|---|---|---|---|
+| none | 0.20 s | 3,078 MB/s | 99% of one core | 8.5 MB |
+| 200 MB/s | 3.15 s | 200 MB/s | 10% | 8.3 MB |
+| **100 MB/s (default)** | 6.29 s | 100 MB/s | **5%** | 8.5 MB |
+| 50 MB/s | 12.6 s | 50 MB/s | 3% | 8.5 MB |
+| 25 MB/s | 25.2 s | 25 MB/s | 1% | 8.3 MB |
+
+- **Memory:** the pass adds nothing to the process baseline at the default 1 MiB buffer (8.5 MB
+  total, the same as before the run). A 64 KiB buffer was 8% slower uncapped, a 4 MiB buffer
+  added 3 MB and was no faster. Default **1 MiB**.
+- **Slowing the device:** a CPU-bound task pinned to the same core ran in 2.46 s alone, 2.48 s
+  with the pass at 100 MB/s (+1%) and 2.87 s with an uncapped pass (the pass only lasted 0.2 s of
+  that run). The cap is what keeps the pass out of the way; at 100 MB/s a 1 TB library takes
+  about 2.8 hours of mostly idle time.
+- **Idle detection overhead:** one `getloadavg` call 7.5 us, the battery check 1.6 us, both
+  9.1 us. The pass asks before each file and every 64 MB of one, so at 100 MB/s that is about
+  one ask per 0.6 s: 0.001% of a core. Both signals are free of side effects and need no
+  background thread.
+- **Limit:** the load average is a one-minute average, so a sudden burst of work is noticed
+  after a few seconds to a minute. The read cap bounds the harm in between. Battery state is
+  read on Linux only; where a signal is missing the pass treats the device as not busy.
+- **Limit:** an interrupted file restarts from its beginning next run (smallest files first, so
+  most get done); a file bigger than what fits between busy periods may wait.
+
+Index backfill (same run): 411 text files recorded without index keys got them in 1.5 s total
+(3.7 ms per file, 34,770 key rows, identical to the keys made at record time), and a new file
+then found its look-alikes through them. Files received from a peer get their keys on arrival.
+
+Decisions:
+- **Keep:** the pass as built: idle only, 100 MB/s cap, 1 MiB buffer, smallest first, skip files
+  that moved or changed.
+- **Dropped:** nothing built then removed. Not added: a background thread (a command that a
+  schedule or a login hook can start is enough), threaded hashing (blake3 runs at 3 GB/s on one
+  core, far above the cap).
