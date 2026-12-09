@@ -11,6 +11,7 @@ pub mod connected_cli;
 pub mod credits;
 pub mod find;
 pub mod find_cli;
+pub mod hashes;
 pub mod ingest;
 pub mod maps;
 pub mod mentions;

@@ -1,5 +1,5 @@
 //! Daniel's receive side: a batch of records from a windup's own archive (handoff JSON v1, each
-//! under its stable id), one result per record. A library call today; a socket can wrap the same
+//! under its stable id) and Larry's hash records (`"type":"larry.hashes"`, see hashes.rs), one result per record. A library call today; a socket can wrap the same
 //! function later. Storing the same record again changes nothing, so senders may retry.
 use crate::Store;
 use windups::handoff::{Daniel, Handoff};
@@ -10,10 +10,16 @@ pub fn receive_batch(
     recs: &[(&str, &str)],
 ) -> Result<Vec<Result<String, String>>, String> {
     let db = crate::store::db_path(store.store)?;
-    windups::db::open(&db).map_err(|e| format!("no database ({e})"))?;
+    let mut conn = windups::db::open(&db).map_err(|e| format!("no database ({e})"))?;
     Ok(recs
         .iter()
-        .map(|(_, json)| Handoff::read_json(json.as_bytes()).and_then(|h| store.accept(&h)))
+        .map(|(_, json)| {
+            if crate::hashes::is_hash_record(json) {
+                crate::hashes::accept(&mut conn, json)
+            } else {
+                Handoff::read_json(json.as_bytes()).and_then(|h| store.accept(&h))
+            }
+        })
         .collect())
 }
 
@@ -23,7 +29,11 @@ pub fn receive_batch(
 pub fn capabilities(store: &Store) -> windups::base::handshake::Capabilities {
     let schema = windups::db::latest_version();
     let reasons = known_reasons(store);
-    windups::base::handshake::local(schema, reasons)
+    let mut caps = windups::base::handshake::local(schema, reasons);
+    caps.fields.extend(crate::hashes::capability_fields());
+    caps.fields.sort();
+    caps.fields.dedup();
+    caps
 }
 
 fn known_reasons(store: &Store) -> Vec<String> {
