@@ -34,6 +34,14 @@ pub fn missing_files() -> String {
     )
 }
 
+/// When the subcommand is missing: a sentence, the usage line, one example, and how to get help.
+pub fn missing_subcommand() -> String {
+    format!(
+        "no subcommand given; use larry hash\n{}\nexample: larry hash --store --lookalike photo.jpg\n-h for help",
+        usage()
+    )
+}
+
 pub fn parse(args: &[String]) -> Result<Request, String> {
     let mut r = Request {
         full: false,
@@ -116,6 +124,17 @@ pub fn json(results: &[(PathBuf, Result<String, String>)]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_subcommand_has_the_four_line_pattern() {
+        let e = super::missing_subcommand();
+        let lines: Vec<&str> = e.lines().collect();
+        assert_eq!(lines.len(), 4, "{e}");
+        assert!(lines[0].starts_with("no subcommand given"));
+        assert!(lines[1].starts_with("usage: larry hash"));
+        assert!(lines[2].starts_with("example: larry hash"));
+        assert_eq!(lines[3], "-h for help");
+    }
+
     use super::*;
 
     fn args(a: &[&str]) -> Vec<String> {

@@ -103,7 +103,7 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("{}", larry::cli::usage());
+            eprintln!("{}", larry::cli::missing_subcommand());
             std::process::exit(2);
         }
     }
