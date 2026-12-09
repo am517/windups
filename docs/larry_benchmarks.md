@@ -273,3 +273,26 @@ Decisions:
   hashes (the existing value index finds them).
 - **Limit:** files recorded before schema v4 have no keys until they are hashed again. Short
   excerpts of long texts may be missed (above).
+
+## Hash sync (card 7)
+
+Sender: 681 fixture files from cards 2 to 5 (168 images, 48 audio, 54 video, 411 text and
+subtitle files), larry.db 8.6 MB. Each file was synced in-process to a fresh peer store, 100
+files per batch:
+
+| Peer | JSON sent | Time | Receiver db | Dropped kinds |
+|---|---|---|---|---|
+| Older (no hello: core only) | 0.15 MB | 0.18 s (0.26 ms/file) | 0.4 MB | audio, chunk, perceptual, subtitle, text_sim |
+| Lists perceptual + audio | 0.83 MB | 0.21 s | 1.9 MB | chunk, subtitle, text_sim |
+| Current (all kinds) | 2.77 MB | 0.41 s (0.61 ms/file) | 5.9 MB | none |
+
+JSON by kind (all kinds): exact 73 KB, audio 156 KB, text_sim 445 KB, perceptual 503 KB (mostly
+video frames), chunk 646 KB, subtitle 791 KB. Sending the same files again stored nothing new.
+
+Decisions:
+- **Keep:** one JSON record per file with one object per hash; simple and readable. About 4 KB
+  per file for all kinds.
+- **Later, if sync volume matters:** a packed form for sequences (subtitle cues, chunks, video
+  frames), where the repeated keys are most of the bytes. Not worth the extra format now.
+- **Open:** received hashes are stored but not yet put into the look-alike index (the receiver
+  db above has no index rows); the idle pass (card 8) can add them.
