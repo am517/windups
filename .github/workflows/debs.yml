@@ -50,7 +50,7 @@ jobs:
         run: |
           sudo dpkg -i out/*.deb
           jack --version
-          jack --capabilities | grep -q '^name = "jack"'
+          jack -h -j | grep -q '"name":"jack"'
       - uses: actions/upload-artifact@v4
         with:
           name: deb-${{ matrix.target }}
