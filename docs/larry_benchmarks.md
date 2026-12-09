@@ -344,3 +344,33 @@ Decisions:
 - **Dropped:** nothing built then removed. Not added: a background thread (a command that a
   schedule or a login hook can start is enough), threaded hashing (blake3 runs at 3 GB/s on one
   core, far above the cap).
+
+## Larry to Daniel sync (`larry sync`)
+
+The same 681 fixture files (17,265 hashes: images, audio, video, text, subtitles, chunks; Larry's
+store 8.6 MB) sent to a real Daniel over a Unix socket (release build, Daniel in a thread of the
+same process).
+
+| Peer | Files | JSON sent | Time | ms/file | Daniel storage |
+|---|---|---|---|---|---|
+| Current Daniel (all kinds) | 681 | 2.79 MB | 0.53 s | 0.78 | 3.7 MB (empty catalog 0.44 MB) |
+| Older Daniel (no hello; core only) | 681 | 0.17 MB | 0.31 s | 0.46 | 0.8 MB |
+
+- **Accuracy:** the receiver held every file and every hash that was sent (681 files, 17,265
+  hashes; 681 for the older peer). The older peer lost only the five optional kinds, and the
+  report named them (`audio`, `chunk`, `perceptual`, `subtitle`, `text_sim`).
+- **Repeats:** the second run found nothing pending (sent 0 in 1.7 ms). A full resend
+  (`--all`) took 0.48 s and left the same 681 files and 17,265 hashes: no duplicates.
+- **Memory:** peak 23.6 MB for sender and receiver together, against 16.7 MB for Larry's own
+  catalog work before the sync. Records are built one batch at a time (1 MiB by default).
+- **Storage:** Daniel's tables cost 3.3 MB for 17,265 hashes (about 190 bytes per hash with the
+  value indexes), less than half of Larry's own store because Larry's look-alike index is not
+  sent: a peer rebuilds its own if it wants one.
+- **Dropped as dead weight:** nothing built then removed. Not added: compression (a local
+  socket, and the text sketches are already binary), per-hash change tracking (a file's whole
+  record is resent when anything about it changes; records are small).
+- **Limit:** a file's record is one request item, so a single record has to fit Daniel's frame
+  limit (16 MiB); the biggest here is a few KB. Bigger ones are skipped and named.
+- **Limit:** Larry's synced marker is per target name, so a rebuilt Daniel catalog needs
+  `larry sync --all` once.
+

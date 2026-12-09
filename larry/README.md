@@ -18,6 +18,8 @@ larry -h [-j]
 
 - `larry list [-j]`: read-only. Stored files with the hash kinds each has, then open proposals (`kind`, `pair`, `score`, `offset`). The proposals table has no closed state, so every stored proposal is listed as open. larry.db is opened read-only and never created or migrated. `-j` prints the same as JSON.
 
+- `larry sync [--all] [--dry-run]`: sends the hashes Larry holds to Daniel over his socket (`daniel serve`), after asking what Daniel takes (`docs/sync_handshake.md`). Only files that are new or changed since Daniel last acknowledged them are sent; `--all` sends everything again (harmless, Daniel replaces by path). If Daniel is not running, nothing is lost and the next run sends it. Settings are in `[sync]` (set `target = "none"` to turn it off). Nothing leaves the device but this local socket.
+
 - `larry full-pass [--force] [--reindex] [--max N] [--dry-run]`: when the device is idle (low load, not on battery), gives files that only have a partial hash a whole-file hash (read at most `[full_pass] max_mb_per_sec`, default 100), and gives index keys to files that have none. It stops at once when the device is busy and picks up next time. `--force` skips the idle check; `--reindex` rebuilds every index key (after changing `[index] excerpt_recovery`).
 
 ### Run the full pass in the background (macOS, opt in)
