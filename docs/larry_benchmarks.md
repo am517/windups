@@ -271,6 +271,13 @@ Decisions:
   video 4 pieces with 4 shared keys, audio one item in 4 with 2 shared, subtitles 2 shared cues.
 - **Not indexed:** chunks (they are only diffed against an already matched file) and exact
   hashes (the existing value index finds them).
+- **Recovery setting:** `[index] excerpt_recovery` (off by default) indexes every minhash value
+  on its own. Measured on the 411 text files: all 2,537 look-alikes found (none lost), but index
+  rows rose from 34,770 to 61,074 (21% to 37% of the input size), the database from 5.7 to
+  6.8 MB, and matching time from 6.7 to 13.0 ms per file, the same as a full scan, because short
+  excerpts share a band with many texts. It is only worth turning on for a library where
+  excerpts matter. The band width is part of the index space name, so keys cut differently are
+  never mixed; after changing the setting run `larry full-pass --reindex`.
 - **Limit:** files recorded before schema v4 have no keys until they are hashed again. Short
   excerpts of long texts may be missed (above).
 

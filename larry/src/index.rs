@@ -27,6 +27,10 @@ pub struct IndexCfg {
     pub image_bands: u32,
     /// Minhash values per band (text).
     pub minhash_rows: usize,
+    /// Find short excerpts of long texts too: index every minhash value on its own (one value
+    /// per band) instead of `minhash_rows`. About four times the candidates and index rows for
+    /// text. Off by default; after changing it run `larry full-pass --reindex`.
+    pub excerpt_recovery: bool,
     /// Pieces per 64-bit video frame hash.
     pub video_bands: u32,
     /// Shared frame-hash pieces needed before a stored video is a candidate.
@@ -45,12 +49,30 @@ impl Default for IndexCfg {
             enabled: true,
             image_bands: 8,
             minhash_rows: 2,
+            excerpt_recovery: false,
             video_bands: 4,
             video_min_votes: 4,
             audio_sample: 4,
             audio_min_votes: 2,
             subtitle_min_votes: 2,
         }
+    }
+}
+
+impl IndexCfg {
+    /// Minhash values per band in effect.
+    pub fn text_rows(&self) -> usize {
+        if self.excerpt_recovery {
+            1
+        } else {
+            self.minhash_rows.max(1)
+        }
+    }
+
+    /// The text index space for sketches made with `params`; the band width is part of the name
+    /// so keys cut differently are never mixed.
+    pub fn text_space(&self, params: &str) -> String {
+        format!("text_sim/minhash/{params}/rows={}", self.text_rows())
     }
 }
 
@@ -231,8 +253,8 @@ pub fn spaces_of(hashes: &[crate::store::HashRecord], cfg: &IndexCfg) -> Vec<(St
             HashKind::TextSim if h.algo == "minhash" => {
                 if let Some(s) = h.blob.as_deref().and_then(crate::textsim::from_blob) {
                     out.push((
-                        format!("text_sim/minhash/{}", h.params),
-                        minhash_keys(&s.minhash, cfg.minhash_rows),
+                        cfg.text_space(&h.params),
+                        minhash_keys(&s.minhash, cfg.text_rows()),
                     ));
                 }
             }
@@ -388,6 +410,20 @@ mod tests {
         assert_eq!(index_file(&mut s, &cfg.index, id).unwrap(), 2);
         assert_eq!(snapshot(&mut s), before);
         assert!(unindexed(s.conn(), 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn excerpt_recovery_is_off_by_default_and_changes_the_space() {
+        let off = IndexCfg::default();
+        let on = IndexCfg {
+            excerpt_recovery: true,
+            ..Default::default()
+        };
+        assert!(!off.excerpt_recovery);
+        assert_eq!((off.text_rows(), on.text_rows()), (2, 1));
+        assert_ne!(off.text_space("k=3"), on.text_space("k=3"));
+        let sketch: Vec<u32> = (0..128).collect();
+        assert_eq!(minhash_keys(&sketch, on.text_rows()).len(), 128);
     }
 
     #[test]

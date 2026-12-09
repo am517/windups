@@ -133,6 +133,10 @@ enabled = true
 image_bands = 8
 # Minhash values per band (text).
 minhash_rows = 2
+# Also find short excerpts of long texts (about 0.75% of text pairs in the benchmark are missed
+# otherwise), at about four times the text candidates and index rows. Off by default. After
+# changing it, run `larry full-pass --reindex` so stored files get keys cut the new way.
+excerpt_recovery = false
 # Pieces per 64-bit video frame hash, and shared pieces needed for a candidate.
 video_bands = 4
 video_min_votes = 4

@@ -307,13 +307,14 @@ pub fn lines(r: &FullPassReport, dry_run: bool) -> String {
     s
 }
 
-/// The `larry full-pass [--force] [--max N] [--dry-run]` command.
+/// The `larry full-pass [--force] [--reindex] [--max N] [--dry-run]` command.
 pub fn main(args: &[String], cfg: &crate::Config) -> i32 {
-    let (mut force, mut dry_run, mut max) = (false, false, None);
+    let (mut force, mut dry_run, mut max, mut reindex) = (false, false, None, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--force" => force = true,
+            "--reindex" => reindex = true,
             "--dry-run" | "-n" => dry_run = true,
             "--max" => match it.next().and_then(|n| n.parse::<usize>().ok()) {
                 Some(n) => max = Some(n),
@@ -345,6 +346,13 @@ pub fn main(args: &[String], cfg: &crate::Config) -> i32 {
             return 1;
         }
     };
+    if reindex && !dry_run {
+        // Forget every index key; the pass then rebuilds them from the stored hashes.
+        if let Err(e) = store.conn().execute("DELETE FROM hash_bands", []) {
+            eprintln!("larry: cannot clear the index: {e}");
+            return 1;
+        }
+    }
     match run(&mut store, &pass, &cfg.index, force, dry_run) {
         Ok(r) => {
             print!("{}", lines(&r, dry_run));
@@ -358,7 +366,7 @@ pub fn main(args: &[String], cfg: &crate::Config) -> i32 {
 }
 
 /// Usage line for the command.
-pub const USAGE: &str = "usage: larry full-pass [--force] [--max N] [--dry-run]";
+pub const USAGE: &str = "usage: larry full-pass [--force] [--reindex] [--max N] [--dry-run]";
 
 #[cfg(test)]
 mod tests {

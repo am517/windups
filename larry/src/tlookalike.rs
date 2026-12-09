@@ -216,8 +216,8 @@ pub fn record_text(
     let mut spaces = Vec::new();
     if let Some(s) = &print.sketch {
         spaces.push((
-            format!("text_sim/minhash/{}", sketch_params(&cfg.text)),
-            index::minhash_keys(&s.minhash, cfg.index.minhash_rows),
+            cfg.index.text_space(&sketch_params(&cfg.text)),
+            index::minhash_keys(&s.minhash, cfg.index.text_rows()),
             1,
         ));
     }
