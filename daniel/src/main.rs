@@ -102,7 +102,10 @@ fn main() {
             }
         },
         _ => {
-            eprintln!("{}", daniel::ingest::usage());
+            eprintln!(
+                "no subcommand given; use daniel ingest, find, connected, serve, take-subtitles or record-subtitles\n{}\nexample: daniel find --dry-run mountain\n-h for help",
+                daniel::ingest::usage().trim_end()
+            );
             std::process::exit(2);
         }
     }

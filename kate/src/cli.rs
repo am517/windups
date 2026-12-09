@@ -10,6 +10,14 @@ pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}\n")
 }
 
+/// When a required image or subcommand is missing: a sentence, the usage line, one example, and help.
+pub fn missing(sentence: &str) -> String {
+    format!(
+        "{sentence}\n{}example: kate archive --dry-run photo.jpg\n-h for help",
+        usage()
+    )
+}
+
 struct Request {
     files: Vec<PathBuf>,
     config: Option<PathBuf>,
@@ -35,7 +43,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
         i += 1;
     }
     if files.is_empty() {
-        return Err("give at least one image file".into());
+        return Err(missing("no image file given"));
     }
     Ok(Request {
         files,
@@ -139,8 +147,28 @@ pub fn main(args: &[String]) -> i32 {
         Some("archive") => finish(run_archive(&sub)),
         Some("embed") => finish(run_embed(&sub)),
         _ => {
-            eprint!("{}", usage());
+            eprint!(
+                "{}",
+                missing("no subcommand given; use kate archive FILE... or kate embed FILE...")
+            );
             2
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_image_explains_usage_and_an_example() {
+        let e = missing("no image file given");
+        assert!(e.starts_with("no image file given\n"), "{e}");
+        assert!(e.contains("usage: kate archive|embed"), "{e}");
+        assert!(
+            e.contains("example: kate archive --dry-run photo.jpg"),
+            "{e}"
+        );
+        assert!(e.contains("-h for help"), "{e}");
     }
 }

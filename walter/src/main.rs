@@ -55,7 +55,9 @@ fn main() {
             }
             walter::links::cli(&rest)
         }
-        _ => Err(format!("usage: {USAGE}")),
+        _ => Err(format!(
+            "no subcommand given; use walter pending, patrol, note or links\nusage: {USAGE}\nexample: walter patrol --dry-run\n-h for help"
+        )),
     };
     match r {
         Ok(s) => print!("{s}"),

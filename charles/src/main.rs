@@ -4,6 +4,13 @@ fn main() {
     std::process::exit(run(&args));
 }
 
+const USAGE: &str = "usage: charles search [--config PATH] [--dry-run] QUERY...";
+
+/// When a subcommand or query is missing: a sentence, the usage line, one example, and help.
+fn missing(sentence: &str) -> String {
+    format!("{sentence}\n{USAGE}\nexample: charles search --dry-run mountain\n-h for help")
+}
+
 fn run(args: &[String]) -> i32 {
     if let Some(as_json) = windups::base::help::requested(args) {
         let commands = [(
@@ -35,7 +42,12 @@ fn run(args: &[String]) -> i32 {
         return 0;
     }
     if rest.first().map(String::as_str) != Some("search") {
-        eprintln!("usage: charles search [--config PATH] [--dry-run] QUERY...");
+        let sentence = if rest.is_empty() {
+            "no subcommand given; use charles search QUERY..."
+        } else {
+            "unknown subcommand; use charles search QUERY..."
+        };
+        eprintln!("{}", missing(sentence));
         return 2;
     }
     let mut config = None;
@@ -66,6 +78,10 @@ fn run(args: &[String]) -> i32 {
         i += 1;
     }
     let query = words.join(" ");
+    if query.trim().is_empty() {
+        eprintln!("{}", missing("no search query given"));
+        return 2;
+    }
     let cfg = match charles::config::Config::load(config.as_deref()) {
         Ok(c) => c,
         Err(e) => {
@@ -93,5 +109,25 @@ fn run(args: &[String]) -> i32 {
             eprintln!("{e}");
             2
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_subcommand_says_to_use_search() {
+        let e = missing("no subcommand given; use charles search QUERY...");
+        assert!(
+            e.starts_with("no subcommand given; use charles search QUERY...\n"),
+            "{e}"
+        );
+        assert!(e.contains("usage: charles search"), "{e}");
+        assert!(
+            e.contains("example: charles search --dry-run mountain"),
+            "{e}"
+        );
+        assert!(e.ends_with("-h for help"));
     }
 }

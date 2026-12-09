@@ -46,7 +46,10 @@ fn main() {
             }
         },
         _ => {
-            eprintln!("{}", tom::cli::usage());
+            eprintln!(
+                "no subcommand given; use tom bakeoff or tom bench-search\n{}\nexample: tom bakeoff --dry-run\n-h for help",
+                tom::cli::usage().trim_end()
+            );
             std::process::exit(2);
         }
     }

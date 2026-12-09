@@ -26,6 +26,14 @@ pub struct Request {
     pub files: Vec<PathBuf>,
 }
 
+/// When a required file is missing: a sentence, the usage line, one example, and how to get help.
+pub fn missing_files() -> String {
+    format!(
+        "no file given\n{}\nexample: larry hash --store --lookalike photo.jpg copy.jpg\n-h for help",
+        usage()
+    )
+}
+
 pub fn parse(args: &[String]) -> Result<Request, String> {
     let mut r = Request {
         full: false,
@@ -47,7 +55,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
         }
     }
     if r.files.is_empty() {
-        return Err(format!("no file given\n{}", usage()));
+        return Err(missing_files());
     }
     Ok(r)
 }
@@ -118,7 +126,14 @@ mod tests {
     fn files_and_flags_are_parsed_and_bad_input_is_explained() {
         let r = parse(&args(&["--full", "-j", "a", "b"])).unwrap();
         assert!(r.full && r.json && r.files.len() == 2);
-        assert!(parse(&args(&[])).unwrap_err().starts_with("no file given"));
+        let e = parse(&args(&[])).unwrap_err();
+        assert!(e.starts_with("no file given"), "{e}");
+        assert!(e.contains("usage: larry hash"), "{e}");
+        assert!(
+            e.contains("example: larry hash --store --lookalike photo.jpg copy.jpg"),
+            "{e}"
+        );
+        assert!(e.contains("-h for help"), "{e}");
         assert!(
             parse(&args(&["--fast", "a"]))
                 .unwrap_err()

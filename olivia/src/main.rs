@@ -42,7 +42,10 @@ fn main() {
         Some("verify") => finish(olivia::cli::run("verify", &sub)),
         Some("transcribe") => finish(olivia::cli::run("transcribe", &sub)),
         _ => {
-            eprintln!("{}", olivia::cli::usage());
+            eprintln!(
+                "{}",
+                olivia::cli::missing("no subcommand given; use olivia verify or olivia transcribe")
+            );
             std::process::exit(2);
         }
     }

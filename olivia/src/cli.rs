@@ -10,6 +10,14 @@ pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}")
 }
 
+/// When a subcommand is missing: a sentence, the usage line, one example, and how to get help.
+pub fn missing(sentence: &str) -> String {
+    format!(
+        "{sentence}\n{}\nexample: olivia verify --path talk.mp4 --dry-run\n-h for help",
+        usage()
+    )
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Request {
     pub command: &'static str,
