@@ -9,7 +9,7 @@ fn main() {
             ("accept", "same as ingest"),
             (
                 "status",
-                "files and their media rows, plus counts; read-only (status [--db PATH] [-j])",
+                "files and their media rows, plus counts; read-only unless --upgrade (status [--db PATH] [--upgrade] [-j])",
             ),
             (
                 "connected",
@@ -17,7 +17,7 @@ fn main() {
             ),
             (
                 "find",
-                "word search over the catalogs, a short candidate list (find [--catalog NAME]... [--limit N] [-j] [--dry-run] WORDS...)",
+                "word search over the catalogs, a short candidate list (find [--catalog NAME]... [--label L]... [--has Q]... [--limit N] [-j] [--dry-run] [WORDS...])",
             ),
             (
                 "serve",
@@ -39,7 +39,7 @@ fn main() {
                 windups::base::help::json(daniel::PROFILE, v, &commands)
             );
         } else {
-            let usage = "daniel ingest|accept [--db PATH] [--dry-run] FILE...|- | daniel find [--catalog NAME]... [--limit N] [-j] [--dry-run] WORDS... | daniel connected [--id N] [--depth N] [-j] [--dry-run] NAME | daniel serve [--socket PATH] [--db PATH] | daniel status [--db PATH] [-j] | daniel take-subtitles [--db PATH] [--dry-run] | daniel record-subtitles [--db PATH] --id N --language LANG --language-confidence F [--speaker-count N] [--speaker-confidence F] [--dry-run] | daniel -h [-j]";
+            let usage = "daniel ingest|accept [--db PATH] [--dry-run] FILE...|- | daniel find [--catalog NAME]... [--label L]... [--has Q]... [--limit N] [-j] [--dry-run] [WORDS...] | daniel connected [--id N] [--depth N] [-j] [--dry-run] NAME | daniel serve [--socket PATH] [--db PATH] | daniel status [--db PATH] [--upgrade] [-j] | daniel take-subtitles [--db PATH] [--dry-run] | daniel record-subtitles [--db PATH] --id N --language LANG --language-confidence F [--speaker-count N] [--speaker-confidence F] [--dry-run] | daniel -h [-j]";
             print!(
                 "{}",
                 windups::base::help::human(daniel::PROFILE, v, usage, &commands)

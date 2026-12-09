@@ -8,7 +8,7 @@ use windups::handoff::{Daniel, Handoff};
 
 /// Usage for ingest, accept, find, connected, serve and subtitle commands.
 pub fn usage() -> &'static str {
-    "usage: daniel ingest [--db PATH] [--dry-run] <file.json ... | ->\n       daniel accept  [--db PATH] [--dry-run] <file.json ... | ->\n       daniel find    [--catalog NAME]... [--limit N] [--db PATH] [-j] [--dry-run] WORDS...\n       daniel connected [--id N] [--depth N] [--catalog NAME]... [--limit N] [-j] [--dry-run] NAME\n       daniel serve   [--socket PATH] [--db PATH]\n       daniel status  [--db PATH] [-j]\n       daniel take-subtitles [--db PATH] [--dry-run]\n       daniel record-subtitles [--db PATH] --id N --language LANG --language-confidence F [--speaker-count N] [--speaker-confidence F] [--dry-run]\n       daniel -h [-j]"
+    "usage: daniel ingest [--db PATH] [--dry-run] <file.json ... | ->\n       daniel accept  [--db PATH] [--dry-run] <file.json ... | ->\n       daniel find    [--catalog NAME]... [--label L]... [--has Q]... [--limit N] [--db PATH] [-j] [--dry-run] [WORDS...]\n       daniel connected [--id N] [--depth N] [--catalog NAME]... [--limit N] [-j] [--dry-run] NAME\n       daniel serve   [--socket PATH] [--db PATH]\n       daniel status  [--db PATH] [--upgrade] [-j]\n       daniel take-subtitles [--db PATH] [--dry-run]\n       daniel record-subtitles [--db PATH] --id N --language LANG --language-confidence F [--speaker-count N] [--speaker-confidence F] [--dry-run]\n       daniel -h [-j]"
 }
 
 /// Parse CLI args after `ingest`/`accept`. Usage errors are `Err`; per-file failures stay in the report.
