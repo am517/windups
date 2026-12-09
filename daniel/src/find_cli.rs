@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// Usage line for `daniel find`.
 pub fn usage() -> &'static str {
-    "usage: daniel find [--catalog NAME]... [--limit N] [--db PATH] [--as NAME] [-j] [--dry-run] WORDS..."
+    "usage: daniel find [--catalog NAME]... [--label LABEL]... [--has QUALITY]... [--limit N] [--db PATH] [--as NAME] [-j] [--dry-run] [WORDS...]"
 }
 
 #[derive(Debug, PartialEq)]
@@ -25,6 +25,8 @@ pub struct Request {
     pub words: String,
     /// Windup whose clearance is applied; empty = the owner (sees every level).
     pub as_windup: String,
+    /// Label and quality filters (media only).
+    pub facets: crate::facets::Facets,
 }
 
 /// Catalogs default to `[find] catalogs`; personal records only when named with `--catalog`.
@@ -36,6 +38,7 @@ pub fn parse(args: &[String], cfg: &FindCfg) -> Result<Request, String> {
         json: false,
         words: String::new(),
         as_windup: String::new(),
+        facets: crate::facets::Facets::default(),
     };
     let mut words = Vec::new();
     let mut it = args.iter();
@@ -65,11 +68,17 @@ pub fn parse(args: &[String], cfg: &FindCfg) -> Result<Request, String> {
             }
             "--db" => r.media_db = val()?,
             "--as" => r.as_windup = val()?,
+            "--label" => r.facets.labels.push(val()?),
+            "--has" => r.facets.add_has(&val()?)?,
             "-j" | "--json" => r.json = true,
             "--dry-run" | "-n" => {}
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
             s => words.push(s.to_string()),
         }
+    }
+    if !r.facets.is_empty() {
+        // Labels and qualities belong to media works.
+        r.catalogs = vec![Catalog::Media];
     }
     if r.catalogs.is_empty() {
         r.catalogs = cfg
@@ -80,7 +89,7 @@ pub fn parse(args: &[String], cfg: &FindCfg) -> Result<Request, String> {
             .collect();
     }
     r.words = words.join(" ");
-    if find::fts_query(&r.words).is_none() {
+    if find::fts_query(&r.words).is_none() && r.facets.is_empty() {
         return Err(format!("nothing to find\n{}", usage()));
     }
     Ok(r)
@@ -96,14 +105,31 @@ pub fn run(args: &[String]) -> Result<String, String> {
         PathBuf::from(&r.media_db)
     };
     let dir = catalog::daniel_dir();
-    let q = find::fts_query(&r.words).ok_or_else(|| usage().to_string())?;
+    let q = find::fts_query(&r.words);
     let (mut lists, mut skipped) = (Vec::new(), Vec::new());
     for c in &r.catalogs {
         let path = catalog::locate(*c, &cfg.catalogs, &dir, &media);
         let found = find::open_read_only(&path).and_then(|conn| match conn {
             None => Err("no catalog yet".to_string()),
             Some(conn) => {
-                let mut hits = find::in_catalog(&conn, *c, &q, r.limit)?;
+                let mut hits = match &q {
+                    None => r.facets.list(&conn, r.limit)?,
+                    Some(q) if r.facets.is_empty() => find::in_catalog(&conn, *c, q, r.limit)?,
+                    Some(q) => {
+                        // Search wider, then keep the works that pass the filters.
+                        let mut h = find::in_catalog(&conn, *c, q, r.limit * 10)?;
+                        let mut keep = Vec::new();
+                        for hit in h.drain(..) {
+                            if let Some(id) = hit.record_id
+                                && r.facets.matches(&conn, id)?
+                            {
+                                keep.push(hit);
+                            }
+                        }
+                        keep.truncate(r.limit);
+                        keep
+                    }
+                };
                 let who = if r.as_windup.is_empty() {
                     None
                 } else {
@@ -212,6 +238,31 @@ mod tests {
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn labels_and_qualities_need_no_words_and_search_media_only() {
+        let r = parse(
+            &args(&[
+                "--label",
+                "podcast",
+                "--has",
+                "audio",
+                "--catalog",
+                "people",
+            ]),
+            &cfg(),
+        )
+        .unwrap();
+        assert_eq!(r.catalogs, [Catalog::Media]);
+        assert_eq!(r.facets.labels, ["podcast"]);
+        assert_eq!(r.facets.has, ["has_audio"]);
+        assert!(
+            parse(&args(&["--has", "smell"]), &cfg())
+                .unwrap_err()
+                .contains("unknown quality")
+        );
+        assert!(parse(&args(&[]), &cfg()).is_err());
     }
 
     #[test]

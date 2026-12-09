@@ -10,6 +10,8 @@ pub mod config;
 pub mod connected;
 pub mod connected_cli;
 pub mod credits;
+pub mod facets;
+pub mod facts;
 pub mod find;
 pub mod find_cli;
 pub mod hashes;

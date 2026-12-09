@@ -1,0 +1,221 @@
+//! Measured qualities of a file and source-stated labels of a work (media.db `media_qualities`,
+//! `media_labels`; decided Dec 8: facts only). A label is stored only with the source that states
+//! it; nothing here guesses a label from qualities, and no confidence is kept.
+use rusqlite::{Connection, params};
+
+/// What a file holds, as measured. `None` = not measured (stored as NULL, never as "no").
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Qualities {
+    /// Video that moves.
+    pub has_moving_video: Option<bool>,
+    /// A still picture (cover art, a photo).
+    pub has_still_image: Option<bool>,
+    /// Sound.
+    pub has_audio: Option<bool>,
+    /// A subtitle stream.
+    pub has_subtitles: Option<bool>,
+    /// Readable text (a book, a document).
+    pub has_text: Option<bool>,
+    /// Length in milliseconds.
+    pub duration_ms: Option<i64>,
+    /// When ffprobe read the streams (UTC text); None when the streams were not probed.
+    pub probed_at: Option<String>,
+}
+
+/// A label as one source states it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    /// The label, lowercase (podcast, series, movie...).
+    pub label: String,
+    /// Who states it (itunes, thetvdb, legacy...).
+    pub source: String,
+    /// The source's own id for the work, when it has one.
+    pub source_id: Option<String>,
+    /// Or the page that states it.
+    pub url: Option<String>,
+    /// When it was fetched (UTC text); None = now.
+    pub fetched_at: Option<String>,
+}
+
+fn err(e: rusqlite::Error) -> String {
+    e.to_string()
+}
+
+/// Stores the probed qualities of a file. Measured fields replace earlier ones; fields not
+/// measured this time keep what was there. The motion fraction (Larry's) is left alone.
+pub fn set_qualities(c: &Connection, file_id: i64, q: &Qualities) -> Result<(), String> {
+    let b = |v: Option<bool>| v.map(i64::from);
+    c.execute(
+        "INSERT INTO media_qualities(file_id, has_moving_video, has_still_image, has_audio, has_subtitles, has_text, duration_ms, probed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(file_id) DO UPDATE SET
+           has_moving_video = coalesce(excluded.has_moving_video, has_moving_video),
+           has_still_image = coalesce(excluded.has_still_image, has_still_image),
+           has_audio = coalesce(excluded.has_audio, has_audio),
+           has_subtitles = coalesce(excluded.has_subtitles, has_subtitles),
+           has_text = coalesce(excluded.has_text, has_text),
+           duration_ms = coalesce(excluded.duration_ms, duration_ms),
+           probed_at = coalesce(excluded.probed_at, probed_at)",
+        params![
+            file_id,
+            b(q.has_moving_video),
+            b(q.has_still_image),
+            b(q.has_audio),
+            b(q.has_subtitles),
+            b(q.has_text),
+            q.duration_ms,
+            q.probed_at
+        ],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Stores Larry's motion fraction (share of sampled frames that change, 0..=1) for a file.
+pub fn set_motion_fraction(c: &Connection, file_id: i64, fraction: f64) -> Result<(), String> {
+    if !(0.0..=1.0).contains(&fraction) {
+        return Err(format!("motion fraction {fraction} is not between 0 and 1"));
+    }
+    c.execute(
+        "INSERT INTO media_qualities(file_id, motion_fraction) VALUES (?1, ?2)
+         ON CONFLICT(file_id) DO UPDATE SET motion_fraction = excluded.motion_fraction",
+        params![file_id, fraction],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Stores a label from a source. The same label from the same source is refreshed, not doubled.
+pub fn add_label(c: &Connection, media_id: i64, l: &Label) -> Result<(), String> {
+    if l.label.trim().is_empty() || l.source.trim().is_empty() {
+        return Err("a label needs a label and a source".into());
+    }
+    c.execute(
+        "INSERT INTO media_labels(media_id, label, source, source_id, url, fetched_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, coalesce(?6, CURRENT_TIMESTAMP))
+         ON CONFLICT(media_id, label, source) DO UPDATE SET source_id = excluded.source_id,
+           url = excluded.url, fetched_at = excluded.fetched_at",
+        params![
+            media_id,
+            l.label.trim().to_lowercase(),
+            l.source.trim(),
+            l.source_id,
+            l.url,
+            l.fetched_at
+        ],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// The labels of a work, with their sources.
+pub fn labels(c: &Connection, media_id: i64) -> Result<Vec<Label>, String> {
+    let mut st = c
+        .prepare(
+            "SELECT label, source, source_id, url, fetched_at FROM media_labels
+             WHERE media_id = ?1 ORDER BY label, source",
+        )
+        .map_err(err)?;
+    st.query_map([media_id], |r| {
+        Ok(Label {
+            label: r.get(0)?,
+            source: r.get(1)?,
+            source_id: r.get(2)?,
+            url: r.get(3)?,
+            fetched_at: r.get(4)?,
+        })
+    })
+    .map_err(err)?
+    .collect::<Result<_, _>>()
+    .map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> (tempfile::TempDir, Connection) {
+        let d = tempfile::tempdir().unwrap();
+        let c = windups::db::open(&d.path().join("media.db")).unwrap();
+        c.execute_batch(
+            "INSERT INTO media(id, kind, title) VALUES (1, 'show', 'Talk Hour');
+             INSERT INTO files(id, path, media_id) VALUES (1, '/m/talk.mp4', 1);",
+        )
+        .unwrap();
+        (d, c)
+    }
+
+    #[test]
+    fn one_work_carries_each_sources_label_and_unknown_stays_null() {
+        let (_d, c) = db();
+        for (label, source, id) in [("podcast", "itunes", "1442"), ("series", "thetvdb", "305")] {
+            let l = Label {
+                label: label.into(),
+                source: source.into(),
+                source_id: Some(id.into()),
+                url: None,
+                fetched_at: None,
+            };
+            add_label(&c, 1, &l).unwrap();
+            add_label(&c, 1, &l).unwrap();
+        }
+        let got: Vec<_> = labels(&c, 1)
+            .unwrap()
+            .into_iter()
+            .map(|l| (l.label, l.source))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("podcast".into(), "itunes".into()),
+                ("series".into(), "thetvdb".into())
+            ]
+        );
+        let q = Qualities {
+            has_audio: Some(true),
+            has_moving_video: Some(false),
+            ..Default::default()
+        };
+        set_qualities(&c, 1, &q).unwrap();
+        set_motion_fraction(&c, 1, 0.25).unwrap();
+        set_qualities(&c, 1, &Qualities::default()).unwrap();
+        let row: (Option<i64>, Option<i64>, Option<i64>, Option<f64>) = c
+            .query_row(
+                "SELECT has_audio, has_moving_video, has_text, motion_fraction FROM media_qualities WHERE file_id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (Some(1), Some(0), None, Some(0.25)));
+        assert!(set_motion_fraction(&c, 1, 1.5).is_err());
+    }
+
+    #[test]
+    fn the_migration_turns_each_settled_kind_into_a_legacy_label() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("old.db");
+        {
+            let mut c = Connection::open(&p).unwrap();
+            windups::base::schema::migrate(
+                &mut c,
+                "media.db",
+                &windups::db::MIGRATIONS_FOR_TESTS[..18],
+            )
+            .unwrap();
+            c.execute_batch(
+                "INSERT INTO media(id, kind, title) VALUES (1, 'movie', 'Mountain'), (2, 'unknown', 'x');
+                 INSERT INTO media(id, kind, title, status) VALUES (3, 'movie', 'Hit', 'candidate');",
+            )
+            .unwrap();
+        }
+        let c = windups::db::open(&p).unwrap();
+        let rows: Vec<(i64, String, String)> = c
+            .prepare("SELECT media_id, label, source FROM media_labels ORDER BY media_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows, [(1, "movie".to_string(), "legacy".to_string())]);
+    }
+}

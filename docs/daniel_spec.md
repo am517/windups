@@ -149,7 +149,7 @@ use the best-quality method. So:
 
 **Decided (2026-11-27):** FTS5 word search is built now.
 
-- `daniel find [--catalog NAME]... [--limit N] [-j] WORDS`: a short candidate list (default 5,
+- `daniel find [--catalog NAME]... [--label L]... [--has Q]... [--limit N] [-j] [WORDS]`: a short candidate list (default 5,
   config `[find] limit`). Each candidate shows its catalog, what it is, its locator, and a
   snippet.
 - Default catalogs are `[find] catalogs` in config. Personal records are searched only when
@@ -299,4 +299,6 @@ Answers are marked DECIDED or PROPOSED as given; a PROPOSED answer is not built 
     list) live in their **own separate operational database**, apart from the catalogs. See
     `docs/suzan_spec.md` for the flow.
 
-- `daniel status [--db PATH] [-j]`: read-only. Lists each file in media.db with its media row (`path`, `kind`, `title`, `year`, `lifecycle`; `-` when there is no media row), plus counts of files, media rows and files without media. media.db is opened read-only and never created or migrated. `-j` prints the same as JSON.
+**Qualities and labels (schema 19, facts only).** `media_qualities` holds what a file was measured to contain, one row per file: `has_moving_video`, `has_still_image`, `has_audio`, `has_subtitles`, `has_text` (1, 0, or NULL when not measured), `duration_ms`, `probed_at` (filled by Jack from ffprobe) and `motion_fraction` (0 to 1, from Larry's full pass). `media_labels` holds `(media, label, source, source_id or url, fetched_at)`: a label is stored only when a source states it, one row per source, so a show a podcast directory calls a podcast and TheTVDB calls a series carries both. No label is guessed from qualities and no confidence is kept. The migration turns each settled row's old `kind` into a label with source `legacy` (search hits kept as candidates are not works and get none). `daniel find --label L` (repeatable, all must match, any source) and `--has Q` (moving_video, still_image, audio, subtitles, text; all must hold for one file) filter media; with no words they list the settled works that pass.
+
+- `daniel status [--db PATH] [-j]`: read-only. Lists each file in media.db with its media row (`path`, `kind`, `title`, `year`, `lifecycle`; `-` when there is no media row), plus counts of files, media rows, candidates and files without media, and a second line with works per source-stated label, files probed and files with a motion fraction (0 on a catalog older than schema 19). media.db is opened read-only and never created or migrated. `-j` prints the same as JSON.

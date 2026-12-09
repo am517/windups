@@ -22,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/016_unresolved_raw_reason.sql"),
     include_str!("../schema/017_larry_hashes.sql"),
     include_str!("../schema/018_catalog_id.sql"),
+    include_str!("../schema/019_qualities_labels.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with
@@ -32,6 +33,10 @@ pub const TEXT_LAYER: &str = include_str!("../schema/text_layer.sql");
 pub fn text_layer(catalog: &str) -> String {
     TEXT_LAYER.replace("@c@", catalog)
 }
+
+/// The ordered migrations, for tests that build an older database and migrate it.
+#[doc(hidden)]
+pub const MIGRATIONS_FOR_TESTS: &[&str] = MIGRATIONS;
 
 pub fn latest_version() -> i64 {
     MIGRATIONS.len() as i64

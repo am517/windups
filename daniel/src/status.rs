@@ -37,6 +37,38 @@ pub struct Counts {
     pub candidates: i64,
     /// Files with no media row.
     pub files_without_media: i64,
+    /// Settled works per source-stated label, by label.
+    pub labels: Vec<(String, i64)>,
+    /// Files whose streams were probed (ffprobe).
+    pub files_probed: i64,
+    /// Files with a motion fraction from Larry.
+    pub files_with_motion: i64,
+}
+
+/// Does media.db have this table yet? (Status is read-only, so an older catalog is not migrated.)
+fn has_table(c: &Connection, name: &str) -> bool {
+    c.query_row(
+        "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [name],
+        |r| r.get(0),
+    )
+    .unwrap_or(false)
+}
+
+fn label_counts(c: &Connection) -> Result<Vec<(String, i64)>, String> {
+    if !has_table(c, "media_labels") {
+        return Ok(Vec::new());
+    }
+    let mut st = c
+        .prepare(
+            "SELECT l.label, count(DISTINCT l.media_id) FROM media_labels l JOIN media m ON m.id = l.media_id
+             WHERE m.status <> 'candidate' GROUP BY l.label ORDER BY l.label",
+        )
+        .map_err(|e| e.to_string())?;
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())
 }
 
 fn count(c: &Connection, sql: &str) -> Result<i64, String> {
@@ -74,6 +106,23 @@ pub fn counts(c: &Connection) -> Result<Counts, String> {
         media: count(c, "SELECT count(*) FROM media WHERE status <> 'candidate'")?,
         candidates: count(c, "SELECT count(*) FROM media WHERE status = 'candidate'")?,
         files_without_media: count(c, "SELECT count(*) FROM files WHERE media_id IS NULL")?,
+        labels: label_counts(c)?,
+        files_probed: if has_table(c, "media_qualities") {
+            count(
+                c,
+                "SELECT count(*) FROM media_qualities WHERE probed_at IS NOT NULL",
+            )?
+        } else {
+            0
+        },
+        files_with_motion: if has_table(c, "media_qualities") {
+            count(
+                c,
+                "SELECT count(*) FROM media_qualities WHERE motion_fraction IS NOT NULL",
+            )?
+        } else {
+            0
+        },
     })
 }
 
@@ -85,6 +134,7 @@ fn show<T: std::fmt::Display>(v: &Option<T>) -> String {
 /// Plain text, same shape as the other windups' lists:
 /// ```text
 /// files: 2; media: 3; candidates: 12; files without media: 0
+/// labels: movie 1, podcast 1, series 1; files probed: 2; with motion fraction: 1
 ///   path: /media/Mountain.mkv
 ///     kind: movie
 ///     title: Mountain
@@ -95,6 +145,18 @@ pub fn human(rows: &[FileRow], n: &Counts) -> String {
     let mut out = format!(
         "files: {}; media: {}; candidates: {}; files without media: {}\n",
         n.files, n.media, n.candidates, n.files_without_media
+    );
+    let labels: Vec<String> = n.labels.iter().map(|(l, k)| format!("{l} {k}")).collect();
+    let _ = writeln!(
+        out,
+        "labels: {}; files probed: {}; with motion fraction: {}",
+        if labels.is_empty() {
+            "none".to_string()
+        } else {
+            labels.join(", ")
+        },
+        n.files_probed,
+        n.files_with_motion
     );
     for r in rows {
         let _ = writeln!(out, "  path: {}", r.path);
@@ -128,6 +190,9 @@ pub fn json(rows: &[FileRow], n: &Counts) -> String {
             "media": n.media,
             "candidates": n.candidates,
             "files_without_media": n.files_without_media,
+            "labels": n.labels.iter().map(|(l, k)| (l.clone(), serde_json::json!(k))).collect::<serde_json::Map<_, _>>(),
+            "files_probed": n.files_probed,
+            "files_with_motion": n.files_with_motion,
         },
         "files": files,
     })
@@ -216,7 +281,10 @@ mod tests {
                 files: 2,
                 media: 1,
                 candidates: 2,
-                files_without_media: 1
+                files_without_media: 1,
+                labels: Vec::new(),
+                files_probed: 0,
+                files_with_motion: 0,
             }
         );
         let text = human(&rows, &n);
