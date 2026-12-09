@@ -197,8 +197,9 @@ those.
 End to end (411 text and subtitle files, 4.0 MB, every file matched against all stored ones by
 a full scan): 15.6 ms per file, peak memory 12 MB. Rows: text sketch 11%, chunks 12%, cues 13% of
 the input size; the database file was 7.6 MB for 4 MB of text (the unique and value indexes
-double the row bytes). Text files are small, so this is accepted; see the open question on
-storage below.
+double the row bytes). With the sketch stored as a 516-byte binary blob instead of hex text, the
+sketch rows fell to 6% of the input and the database file to 4.2 MB, with the same 2,537
+look-alikes.
 
 Decisions:
 - **Keep:** minhash 128 over 3-word shingles (`[text]`), same at Jaccard 0.85, close at 0.5,
@@ -209,5 +210,5 @@ Decisions:
   which are compressed and have their own fingerprints.
 - **Keep:** subtitle cue hashes (`[subtitle]`) with offset and straight-line rate fit. They give
   the offset of a clip and a re-timed copy. Merged cues are matched by the text sketch only.
-- **Open:** each text costs about 1 KB of stored sketch plus index overhead. A binary column or
-  minhash 64 would halve it (minhash 64 had one false match in 9,504).
+- **Decided (pending review):** minhash 128 stays, stored as a binary blob (little-endian u32s:
+  shingle count, then the minimums).

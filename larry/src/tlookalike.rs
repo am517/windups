@@ -4,7 +4,7 @@
 //! subtitle offset when cues align); the report names the byte ranges that changed against the
 //! matched file. Nothing is merged.
 //!
-//! Stored rows: `text_sim`/`minhash` (one per file), `chunk`/`fastcdc` (one per chunk, with
+//! Stored rows: `text_sim`/`minhash` (one per file, a binary blob), `chunk`/`fastcdc` (one per chunk, with
 //! `start_byte`/`end_byte`) and `subtitle`/`cue64` (one per cue, with `start_ms`/`end_ms`).
 use crate::chunks::{self, Chunk, ChunkCfg, ChunkDiff};
 use crate::kinds::HashKind;
@@ -55,7 +55,7 @@ impl TextLookalike {
 }
 
 fn sketch_params(cfg: &TextCfg) -> String {
-    format!("k={};n={}", cfg.shingle_words, cfg.minhash_size)
+    format!("k={};n={};le32", cfg.shingle_words, cfg.minhash_size)
 }
 
 const CUE_PARAMS: &str = "words";
@@ -96,7 +96,8 @@ pub fn text_print(path: &Path, cfg: &TextCfgs) -> Result<TextPrint, String> {
 fn records(p: &TextPrint, cfg: &TextCfgs) -> Vec<HashRecord> {
     let mut recs = Vec::new();
     if let Some(s) = &p.sketch {
-        let mut r = HashRecord::whole(HashKind::TextSim, "minhash", &textsim::to_value(s));
+        let mut r = HashRecord::whole(HashKind::TextSim, "minhash", "");
+        r.blob = Some(textsim::to_blob(s));
         r.params = sketch_params(&cfg.text);
         recs.push(r);
     }
@@ -149,7 +150,7 @@ fn stored(
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
+                    crate::store::value_of(r, 3)?,
                     r.get::<_, i64>(4)?,
                     r.get::<_, i64>(5)?,
                     r.get::<_, i64>(6)?,
@@ -158,10 +159,10 @@ fn stored(
         )
         .map_err(|e| e.to_string())?;
     for row in rows {
-        let (id, path, kind, value, ms, sb, eb) = row.map_err(|e| e.to_string())?;
+        let (id, path, kind, (value, blob), ms, sb, eb) = row.map_err(|e| e.to_string())?;
         let e = by.entry(id).or_insert_with(|| (path, TextPrint::default()));
         match kind.as_str() {
-            "text_sim" => e.1.sketch = textsim::from_value(&value),
+            "text_sim" => e.1.sketch = blob.as_deref().and_then(textsim::from_blob),
             "chunk" => e.1.chunks.push(Chunk {
                 start: sb.max(0) as u64,
                 len: (eb - sb).max(0) as u64,

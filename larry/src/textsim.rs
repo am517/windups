@@ -135,27 +135,26 @@ pub fn sketch(text: &str, cfg: &TextCfg) -> TextSketch {
     }
 }
 
-/// Stored form: `<shingle count>:<minimums as hex>`.
-pub fn to_value(s: &TextSketch) -> String {
-    let mut v = format!("{}:", s.shingles);
-    for m in &s.minhash {
-        v.push_str(&format!("{m:08x}"));
-    }
-    v
+/// Stored form: a blob of little-endian u32s, the distinct shingle count then the minimums
+/// (4 + 4 * `minhash_size` bytes; 516 bytes at 128).
+pub fn to_blob(s: &TextSketch) -> Vec<u8> {
+    let n = u32::try_from(s.shingles).unwrap_or(u32::MAX);
+    std::iter::once(n)
+        .chain(s.minhash.iter().copied())
+        .flat_map(u32::to_le_bytes)
+        .collect()
 }
 
-/// Parses [`to_value`] output.
-pub fn from_value(v: &str) -> Option<TextSketch> {
-    let (n, hex) = v.split_once(':')?;
-    if hex.len() % 8 != 0 {
+/// Parses [`to_blob`] output.
+pub fn from_blob(b: &[u8]) -> Option<TextSketch> {
+    let (words, rest) = b.as_chunks::<4>();
+    if !rest.is_empty() || words.is_empty() {
         return None;
     }
-    let minhash = (0..hex.len() / 8)
-        .map(|i| u32::from_str_radix(hex.get(i * 8..i * 8 + 8)?, 16).ok())
-        .collect::<Option<_>>()?;
+    let mut it = words.iter().map(|w| u32::from_le_bytes(*w));
     Some(TextSketch {
-        shingles: n.parse().ok()?,
-        minhash,
+        shingles: it.next()? as usize,
+        minhash: it.collect(),
     })
 }
 
@@ -244,10 +243,11 @@ mod tests {
     }
 
     #[test]
-    fn value_round_trip_and_stable_hash() {
+    fn blob_round_trip_and_stable_hash() {
         let sk = sketch("one two three four five", &TextCfg::default());
-        assert_eq!(from_value(&to_value(&sk)), Some(sk));
-        assert_eq!(from_value("3:abc"), None);
+        assert_eq!(to_blob(&sk).len(), 4 + 4 * 128);
+        assert_eq!(from_blob(&to_blob(&sk)), Some(sk));
+        assert_eq!(from_blob(&[1, 2, 3]), None);
         assert_eq!(stable_hash(b"larry"), stable_hash(b"larry"));
         assert_ne!(stable_hash(b"larry"), stable_hash(b"Larry"));
     }

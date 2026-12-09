@@ -58,6 +58,9 @@ pub struct HashRecord {
     /// Settings that produced the value (hash size, sample rate, ...); compared only when equal.
     pub params: String,
     pub value: String,
+    /// Binary value, stored in the `value` column instead of `value` text when set (compact
+    /// sketches such as minhash). `value` is then empty.
+    pub blob: Option<Vec<u8>>,
     pub start_ms: Option<i64>,
     pub end_ms: Option<i64>,
     pub start_byte: Option<i64>,
@@ -72,6 +75,7 @@ impl HashRecord {
             algo: algo.into(),
             params: String::new(),
             value: value.into(),
+            blob: None,
             start_ms: None,
             end_ms: None,
             start_byte: None,
@@ -201,7 +205,10 @@ impl Store {
                         h.kind.as_str(),
                         h.algo,
                         h.params,
-                        h.value,
+                        h.blob.as_ref().map_or_else(
+                            || rusqlite::types::Value::Text(h.value.clone()),
+                            |b| rusqlite::types::Value::Blob(b.clone())
+                        ),
                         h.start_ms.unwrap_or(-1),
                         h.end_ms.unwrap_or(-1),
                         h.start_byte.unwrap_or(-1),
@@ -235,11 +242,13 @@ impl Store {
                     let v: i64 = r.get(i)?;
                     Ok((v >= 0).then_some(v))
                 };
+                let (value, blob) = value_of(r, 3)?;
                 Ok(HashRecord {
                     kind: HashKind::parse(&kind).unwrap_or(HashKind::Unknown),
                     algo: r.get(1)?,
                     params: r.get(2)?,
-                    value: r.get(3)?,
+                    value,
+                    blob,
                     start_ms: pos(4)?,
                     end_ms: pos(5)?,
                     start_byte: pos(6)?,
@@ -288,6 +297,18 @@ fn find_moved(
         }
     }
     Ok(None)
+}
+
+/// Reads a `value` column that holds text or a blob: (text, blob).
+pub fn value_of(r: &rusqlite::Row, i: usize) -> rusqlite::Result<(String, Option<Vec<u8>>)> {
+    use rusqlite::types::ValueRef;
+    Ok(match r.get_ref(i)? {
+        ValueRef::Blob(b) => (String::new(), Some(b.to_vec())),
+        ValueRef::Text(t) => (String::from_utf8_lossy(t).into_owned(), None),
+        ValueRef::Integer(n) => (n.to_string(), None),
+        ValueRef::Real(f) => (f.to_string(), None),
+        ValueRef::Null => (String::new(), None),
+    })
 }
 
 #[cfg(test)]
