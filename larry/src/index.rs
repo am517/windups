@@ -1,4 +1,4 @@
-//! The look-alike index: band keys in `hash_bands` (schema v3) so a new file is compared only
+//! The look-alike index: band keys in `hash_bands` (schema v3, integer spaces since v4) so a new file is compared only
 //! with stored files that share a key, not with every stored file.
 //!
 //! - 64-bit hashes (image dhash/phash, video frame hashes) are cut into equal pieces
@@ -97,11 +97,25 @@ pub fn sequence_keys(values: impl IntoIterator<Item = u64>) -> Vec<Key> {
     v
 }
 
+/// The integer id of an index space, created on first use.
+pub fn space_id(c: &Connection, space: &str) -> Result<i64, String> {
+    c.execute(
+        "INSERT OR IGNORE INTO band_spaces(name) VALUES (?1)",
+        [space],
+    )
+    .map_err(|e| format!("band_spaces insert: {e}"))?;
+    c.query_row("SELECT id FROM band_spaces WHERE name = ?1", [space], |r| {
+        r.get(0)
+    })
+    .map_err(|e| format!("band_spaces lookup: {e}"))
+}
+
 /// Replaces `file_id`'s keys in `space`.
 pub fn set(c: &Connection, file_id: i64, space: &str, keys: &[Key]) -> Result<(), String> {
+    let sid = space_id(c, space)?;
     c.execute(
         "DELETE FROM hash_bands WHERE file_id = ?1 AND space = ?2",
-        params![file_id, space],
+        params![file_id, sid],
     )
     .map_err(|e| format!("hash_bands clear: {e}"))?;
     let mut st = c
@@ -110,7 +124,7 @@ pub fn set(c: &Connection, file_id: i64, space: &str, keys: &[Key]) -> Result<()
         )
         .map_err(|e| e.to_string())?;
     for (b, k) in keys {
-        st.execute(params![space, b, k, file_id])
+        st.execute(params![sid, b, k, file_id])
             .map_err(|e| format!("hash_bands insert: {e}"))?;
     }
     Ok(())
@@ -125,6 +139,7 @@ pub fn candidates(
     skip: i64,
     min_votes: usize,
 ) -> Result<Vec<(i64, usize)>, String> {
+    let sid = space_id(c, space)?;
     let mut votes: std::collections::HashMap<i64, usize> = Default::default();
     let mut st = c
         .prepare_cached(
@@ -133,7 +148,7 @@ pub fn candidates(
         .map_err(|e| e.to_string())?;
     for (b, k) in keys {
         let rows = st
-            .query_map(params![space, b, k, skip], |r| r.get::<_, i64>(0))
+            .query_map(params![sid, b, k, skip], |r| r.get::<_, i64>(0))
             .map_err(|e| e.to_string())?;
         for id in rows {
             *votes.entry(id.map_err(|e| e.to_string())?).or_default() += 1;

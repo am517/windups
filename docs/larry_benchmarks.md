@@ -212,3 +212,64 @@ Decisions:
   the offset of a clip and a re-timed copy. Merged cues are matched by the text sketch only.
 - **Decided (pending review):** minhash 128 stays, stored as a binary blob (little-endian u32s:
   shingle count, then the minimums).
+
+## Look-alike index (card 6)
+
+Each look-alike hash is cut into band keys (`hash_bands`). A new file is compared in full only
+with stored files that share a key. The comparison itself is unchanged, so the index can only
+lose matches, never add them.
+
+Shortlist recall on the fixtures of cards 2 to 5. "Unrelated shortlisted" is the share of pairs
+of different files that still get a full comparison.
+
+| Hash | Setting | True matches shortlisted | Unrelated shortlisted |
+|---|---|---|---|
+| Image dhash + phash | 4 pieces of 16 bits | 357/362 | 0.2% |
+| Image dhash + phash | **8 pieces of 8 bits** | **362/362** | 10.8% |
+| Image dhash + phash | 16 pieces of 4 bits | 362/362 | 85% |
+| Text minhash 128 | 128 bands of 1 | 1449/1449 | 20% |
+| Text minhash 128 | **64 bands of 2** | **1448/1449** | 0.5% |
+| Text minhash 128 | 32 bands of 4 | 1222/1449 | 0% |
+
+Sequences give many keys per file; a stored file is shortlisted when it shares enough of them:
+- Video frame hashes in 4 pieces: unrelated videos shared at most 3 keys, copies and clips 17 to
+  291 (except 30% crops, which the full comparison mostly misses anyway). **Min 4 shared keys.**
+  8 pieces let unrelated videos share up to 66.
+- Audio items, one in 4 kept by value: unrelated songs shared 0 keys, copies and clips 6 to 101.
+  **Min 2.** Keeping one in 8 dropped one copy to a single shared key. Indexing only the top 16
+  bits let unrelated songs share up to 10.
+- Subtitle cue hashes: **min 2 shared cues.**
+
+End to end, with every fixture file recorded in order and the index on vs off:
+
+| Media | Proposals, full scan | Proposals, index | Lost |
+|---|---|---|---|
+| Images (168) | 362 | 362 | 0 |
+| Audio (48) | 168 | 168 | 0 |
+| Video (54) | 183 | 183 | 0 |
+| Text and subtitles (411) | 2,537 | 2,518 | 19 (0.75%) |
+
+The 19 lost text proposals are all `clip_of` pairs where a short excerpt sits inside a much
+longer text, so their word overlap (Jaccard) is too low for a shared band. For example, a
+subtitle clip of 30% of the cues against its full source document. `[index] minhash_rows = 1`
+keeps them at four times the shortlist. Text matching went from 14.1 to 6.2 ms per file.
+
+Scale (synthetic, uniformly random image hashes, look-up of one real image including its ~7 ms
+decode):
+
+| Stored images | Full scan | Index | Database without / with index |
+|---|---|---|---|
+| 10,000 | 42 ms | 23 ms | - |
+| 100,000 | 623 ms | 39 ms | 46.7 MB / 95.1 MB |
+
+The first layout repeated the space name on every key row and made the database 187 MB at
+100,000 images. Schema v4 stores a small integer per space instead. Index cost: about 480 bytes
+per image (16 key rows) and 20% of the input size for text.
+
+Decisions:
+- **Keep:** the index, on by default (`[index]`): images in 8 pieces, text 64 bands of 2,
+  video 4 pieces with 4 shared keys, audio one item in 4 with 2 shared, subtitles 2 shared cues.
+- **Not indexed:** chunks (they are only diffed against an already matched file) and exact
+  hashes (the existing value index finds them).
+- **Limit:** files recorded before schema v4 have no keys until they are hashed again. Short
+  excerpts of long texts may be missed (above).
