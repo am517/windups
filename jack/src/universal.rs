@@ -291,6 +291,13 @@ pub fn main(args: &[String]) -> i32 {
     if matches!(cmd, Command::Status) {
         return status_only(config_arg.as_deref(), uf.json || uf.windup);
     }
+    // `jack talk status` is the same read-only status; talk's event log entry is skipped.
+    if let Command::Talk(words) = &cmd
+        && words.trim().eq_ignore_ascii_case("status")
+    {
+        eprintln!("ran: jack status");
+        return status_only(config_arg.as_deref(), uf.json || uf.windup);
+    }
     ensure_folder(config_arg.as_deref());
     let r = Jack::open(config_arg.as_deref()).and_then(|mut j| {
         let hooks = Hooks {
