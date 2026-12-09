@@ -195,6 +195,11 @@ impl Tmdb<'_> {
             detail(tv)?
         };
         let mut m = Meta::new();
+        // TMDB files every record under one of its kinds ("movie" or "tv")
+        m.insert(
+            crate::labels::KEY.into(),
+            if tv { "tv" } else { "movie" }.into(),
+        );
         let name = s(&d[if tv { "name" } else { "title" }]);
         put_original(
             &mut m,

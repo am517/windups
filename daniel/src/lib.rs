@@ -118,6 +118,15 @@ impl Daniel for Store<'_> {
             {
                 out += &format!("; {msg}");
             }
+            if let Ok(db) = store::db_path(self.store)
+                && let Ok(c) = windups::db::open(&db)
+            {
+                match crate::facts::from_handoff(&c, h) {
+                    Ok(Some(n)) => out += &format!("; {n}"),
+                    Ok(None) => {}
+                    Err(e) => out += &format!("; facts not stored: {e}"),
+                }
+            }
             if let Some(n) = self.after_store(h, before.as_ref()) {
                 out += &format!("; {n}");
             }
@@ -161,6 +170,8 @@ mod tests {
                 conflicts: vec![],
                 from: "jack".into(),
                 caller: None,
+                qualities: None,
+                labels: Vec::new(),
             })
             .unwrap();
         assert!(r.starts_with("database: media #1"), "{r}");
@@ -214,6 +225,8 @@ mod tests {
                 conflicts: vec![],
                 from: "jack".into(),
                 caller: caller.map(String::from),
+                qualities: None,
+                labels: Vec::new(),
             })
             .unwrap()
         };

@@ -37,6 +37,8 @@ fn fixture_json(media: &std::path::Path) -> String {
         )],
         from: "jack".into(),
         caller: None,
+        qualities: None,
+        labels: Vec::new(),
     };
     let mut buf = Vec::new();
     h.write_json(&mut buf).unwrap();

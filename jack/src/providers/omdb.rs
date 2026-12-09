@@ -89,6 +89,12 @@ impl Provider for Omdb<'_> {
             g("Year").map(|y| y.chars().take(4).collect()),
         );
         put(&mut m, "imdb_id", g("imdbID"));
+        // OMDb states the type itself (movie, series, episode)
+        put(
+            &mut m,
+            crate::labels::KEY,
+            g("Type").map(|t| t.to_lowercase()),
+        );
         put(&mut m, "rated", g("Rated"));
         put(&mut m, "genre", g("Genre"));
         put(&mut m, "awards", g("Awards"));

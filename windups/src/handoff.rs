@@ -33,6 +33,48 @@ pub struct Handoff {
     /// Who asked for this run, if a windup did (e.g. "walter"): Daniel doesn't alert Walter about
     /// work Walter himself started (the loop guard).
     pub caller: Option<String>,
+    /// What the file holds, as measured (ffprobe); None when it was not probed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualities: Option<Qualities>,
+    /// Labels a source states for the work, one per source; never guessed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<SourceLabel>,
+}
+
+/// What a file holds, as measured (decided Dec 8: facts only). `None` = not measured.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct Qualities {
+    /// Video that moves.
+    pub has_moving_video: Option<bool>,
+    /// A still picture (cover art, a photo).
+    pub has_still_image: Option<bool>,
+    /// Sound.
+    pub has_audio: Option<bool>,
+    /// A subtitle stream.
+    pub has_subtitles: Option<bool>,
+    /// Readable text (a book, a document).
+    pub has_text: Option<bool>,
+    /// Length in milliseconds.
+    pub duration_ms: Option<i64>,
+    /// When the streams were read (UTC text); None = when Daniel receives it.
+    pub probed_at: Option<String>,
+}
+
+/// A label as one source states it.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct SourceLabel {
+    /// The label, lowercase, as the source words it (podcast, series, movie...).
+    pub label: String,
+    /// Who states it (itunes, thetvdb, legacy...).
+    pub source: String,
+    /// The source's own id for the work, when it has one.
+    pub source_id: Option<String>,
+    /// Or the page that states it.
+    pub url: Option<String>,
+    /// When it was fetched (UTC text); None = when Daniel receives it.
+    pub fetched_at: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -133,6 +175,8 @@ mod tests {
             )],
             from: "jack".into(),
             caller: None,
+            qualities: None,
+            labels: Vec::new(),
         }
     }
 

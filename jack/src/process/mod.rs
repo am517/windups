@@ -21,6 +21,7 @@ pub(crate) fn process(
     let file = path.to_string_lossy().into_owned();
     let dry = Settings::flag(s.dry_run);
     let print = Settings::flag(s.print);
+    crate::handoff::set_ffprobe(&cfg.online.ffprobe);
     // the label first: the file's own metadata, kept as a source of its own
     let own = if cfg.embedded.enabled {
         crate::filemeta::read(path, &cfg.online.ffprobe, &cfg.embedded.tags)

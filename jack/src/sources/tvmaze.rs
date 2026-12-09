@@ -97,6 +97,10 @@ impl Tvmaze<'_> {
         };
         let mut m = Meta::new();
         m.insert("tvmaze_id".into(), id.clone());
+        // TVmaze lists shows, and states each show's type (Scripted, Talk Show, ...)
+        let mut stated = vec!["show".to_string()];
+        stated.extend(s(&sh["type"]).map(|t| t.to_lowercase()));
+        m.insert(crate::labels::KEY.into(), stated.join(","));
         put(&mut m, "show", s(&sh["name"]));
         put(
             &mut m,

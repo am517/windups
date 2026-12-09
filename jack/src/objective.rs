@@ -53,6 +53,8 @@ pub fn for_database(h: &Handoff) -> Handoff {
             .collect(),
         from: h.from.clone(),
         caller: h.caller.clone(),
+        qualities: h.qualities.clone(),
+        labels: h.labels.clone(),
     }
 }
 
@@ -114,6 +116,8 @@ mod tests {
             ],
             from: "jack".into(),
             caller: None,
+            qualities: None,
+            labels: Vec::new(),
         };
         let o = for_database(&h);
         assert_eq!(o.entry.get("title").map(String::as_str), Some("The Matrix"));

@@ -144,3 +144,13 @@ Global flags and commands are in [windups_base_spec.md](windups_base_spec.md); t
 - Walter: audits `jack.db` read-only.
 
 - `jack status [-j]` lists each record under the summary: `file`, `created`, and `synced` (a UTC time, or `not yet synced`). It is read-only: it skips first-run setup and opens jack.db read-only, so a missing jack.db is reported, not created. `-j` prints the same as JSON.
+
+
+## Qualities and source-stated labels (added Dec 8, pending review)
+
+Facts only. With each handoff Jack sends what he can state as fact:
+
+- **Qualities.** ffprobe's streams give `has_moving_video`, `has_still_image` (cover art, a photo), `has_audio`, `has_subtitles` and `duration_ms`. `has_text` stays unknown (ffprobe cannot say). If ffprobe is missing, the qualities are skipped and the run says "qualities skipped: ffprobe not found"; it does not fail. Daniel stamps `probed_at` on receipt.
+- **Labels.** A label is sent only when a provider states it in its own answer: iTunes (its kind, e.g. podcast), TheTVDB (series or movie), TVmaze (show, plus its stated type), TMDB (movie or tv), OMDb (its Type). Each is kept as that source words it, with the source and its id; Daniel stamps `fetched_at`. A show a podcast directory calls a podcast and TheTVDB calls a series carries both. Nothing is guessed from the filename or the qualities, no confidence is kept, and providers are still picked from the filename and existing ids, not from labels. Unresolved entries send none.
+
+Decisions for review: (1) words are not mapped between sources, so TMDB's "tv" and TheTVDB's "series" are different labels; (2) Jack sends no timestamps (a re-run does not change his archive), Daniel stamps them on receipt; (3) labels are sent only for resolved entries.

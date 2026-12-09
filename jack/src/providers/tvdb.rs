@@ -145,6 +145,8 @@ impl Tvdb<'_> {
         }
         remote_ids(&mut m, d);
         m.remove("tmdb_series_id");
+        // a TheTVDB movies record
+        m.insert(crate::labels::KEY.into(), "movie".into());
         put(&mut m, "thetvdb_id", Some(id));
         m
     }
@@ -320,6 +322,8 @@ impl Tvdb<'_> {
         }
         put(&mut m, "thetvdb_id", Some(id.clone()));
         put(&mut m, "thetvdb_series_id", Some(id.clone()));
+        // a TheTVDB series record
+        m.insert(crate::labels::KEY.into(), "series".into());
         remote_ids(&mut m, &series);
         if let (Some(se), Some(ep)) = (q.season, q.episode) {
             m.insert("season".into(), se.to_string());

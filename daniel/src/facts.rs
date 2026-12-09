@@ -3,42 +3,43 @@
 //! it; nothing here guesses a label from qualities, and no confidence is kept.
 use rusqlite::{Connection, params};
 
-/// What a file holds, as measured. `None` = not measured (stored as NULL, never as "no").
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Qualities {
-    /// Video that moves.
-    pub has_moving_video: Option<bool>,
-    /// A still picture (cover art, a photo).
-    pub has_still_image: Option<bool>,
-    /// Sound.
-    pub has_audio: Option<bool>,
-    /// A subtitle stream.
-    pub has_subtitles: Option<bool>,
-    /// Readable text (a book, a document).
-    pub has_text: Option<bool>,
-    /// Length in milliseconds.
-    pub duration_ms: Option<i64>,
-    /// When ffprobe read the streams (UTC text); None when the streams were not probed.
-    pub probed_at: Option<String>,
-}
-
-/// A label as one source states it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Label {
-    /// The label, lowercase (podcast, series, movie...).
-    pub label: String,
-    /// Who states it (itunes, thetvdb, legacy...).
-    pub source: String,
-    /// The source's own id for the work, when it has one.
-    pub source_id: Option<String>,
-    /// Or the page that states it.
-    pub url: Option<String>,
-    /// When it was fetched (UTC text); None = now.
-    pub fetched_at: Option<String>,
-}
+pub use windups::handoff::{Qualities, SourceLabel as Label};
 
 fn err(e: rusqlite::Error) -> String {
     e.to_string()
+}
+
+/// Stores a handoff's qualities (for its file) and labels (for the work the file points at).
+/// Returns a short note for the receipt, or None when the handoff carries neither.
+pub fn from_handoff(
+    c: &Connection,
+    h: &windups::handoff::Handoff,
+) -> Result<Option<String>, String> {
+    if h.qualities.is_none() && h.labels.is_empty() {
+        return Ok(None);
+    }
+    let Some((file_id, media_id)) = c
+        .query_row(
+            "SELECT id, media_id FROM files WHERE path = ?1",
+            [h.file.to_string_lossy()],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)),
+        )
+        .ok()
+    else {
+        return Ok(None);
+    };
+    let mut said = Vec::new();
+    if let Some(q) = &h.qualities {
+        set_qualities(c, file_id, q)?;
+        said.push("qualities".to_string());
+    }
+    if let Some(m) = media_id.filter(|_| !h.labels.is_empty()) {
+        for l in &h.labels {
+            add_label(c, m, l)?;
+        }
+        said.push(format!("{} label(s)", h.labels.len()));
+    }
+    Ok((!said.is_empty()).then(|| said.join(", ")))
 }
 
 /// Stores the probed qualities of a file. Measured fields replace earlier ones; fields not
@@ -47,7 +48,7 @@ pub fn set_qualities(c: &Connection, file_id: i64, q: &Qualities) -> Result<(), 
     let b = |v: Option<bool>| v.map(i64::from);
     c.execute(
         "INSERT INTO media_qualities(file_id, has_moving_video, has_still_image, has_audio, has_subtitles, has_text, duration_ms, probed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, coalesce(?8, CURRENT_TIMESTAMP))
          ON CONFLICT(file_id) DO UPDATE SET
            has_moving_video = coalesce(excluded.has_moving_video, has_moving_video),
            has_still_image = coalesce(excluded.has_still_image, has_still_image),
@@ -55,7 +56,7 @@ pub fn set_qualities(c: &Connection, file_id: i64, q: &Qualities) -> Result<(), 
            has_subtitles = coalesce(excluded.has_subtitles, has_subtitles),
            has_text = coalesce(excluded.has_text, has_text),
            duration_ms = coalesce(excluded.duration_ms, duration_ms),
-           probed_at = coalesce(excluded.probed_at, probed_at)",
+           probed_at = excluded.probed_at",
         params![
             file_id,
             b(q.has_moving_video),
@@ -188,6 +189,47 @@ mod tests {
             .unwrap();
         assert_eq!(row, (Some(1), Some(0), None, Some(0.25)));
         assert!(set_motion_fraction(&c, 1, 1.5).is_err());
+    }
+
+    #[test]
+    fn a_handoffs_qualities_and_labels_are_stored_for_its_file_and_work() {
+        let (_d, c) = db();
+        let h = windups::handoff::Handoff {
+            file: "/m/talk.mp4".into(),
+            entry: Default::default(),
+            candidates: vec![],
+            conflicts: vec![],
+            from: "jack".into(),
+            caller: None,
+            qualities: Some(Qualities {
+                has_audio: Some(true),
+                ..Default::default()
+            }),
+            labels: vec![Label {
+                label: "podcast".into(),
+                source: "itunes".into(),
+                ..Default::default()
+            }],
+        };
+        assert_eq!(
+            from_handoff(&c, &h).unwrap().as_deref(),
+            Some("qualities, 1 label(s)")
+        );
+        assert_eq!(labels(&c, 1).unwrap().len(), 1);
+        let probed: Option<String> = c
+            .query_row(
+                "SELECT probed_at FROM media_qualities WHERE file_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(probed.is_some(), "stamped when received");
+        let none = windups::handoff::Handoff {
+            qualities: None,
+            labels: vec![],
+            ..h
+        };
+        assert_eq!(from_handoff(&c, &none).unwrap(), None);
     }
 
     #[test]

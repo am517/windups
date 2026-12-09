@@ -130,6 +130,8 @@ mod tests {
             conflicts: vec![],
             from: "jack".into(),
             caller: None,
+            qualities: None,
+            labels: Vec::new(),
         };
         let mut json = Vec::new();
         h.write_json(&mut json).unwrap();

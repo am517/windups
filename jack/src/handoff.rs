@@ -9,6 +9,13 @@ use windups::handoff::Handoff;
 
 static CALLER: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
+static FFPROBE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The ffprobe to read qualities with (`[online] ffprobe`); set once per run.
+pub fn set_ffprobe(p: &str) {
+    let _ = FFPROBE.set(p.to_string());
+}
+
 /// Who called this Jack run (`--caller`), carried in every handoff.
 pub fn set_caller(c: Option<String>) {
     let _ = CALLER.set(c);
@@ -28,19 +35,29 @@ pub fn hand_over(
     } else {
         crate::conflicts::find(entry, found)
     };
-    let h = Handoff {
+    let mut h = Handoff {
         file: path.to_path_buf(),
         entry: entry.clone(),
         candidates: found.to_vec(),
         conflicts,
         from: "jack".into(),
         caller: CALLER.get().cloned().flatten(),
+        qualities: None,
+        labels: crate::labels::from_found(entry, found),
     };
+    // the streams are measured only for a file that is there; a missing ffprobe is said, not fatal
+    let mut note = String::new();
+    if path.is_file() {
+        match crate::qualities::probe(path, FFPROBE.get().map_or("ffprobe", String::as_str)) {
+            Ok(q) => h.qualities = Some(q),
+            Err(e) => note = format!("; {e}"),
+        }
+    }
 
     // the archive comes first: if Jack can't keep his own record, that is a real failure
     let (id, new) = crate::archive::open(archive)?.write(&h)?;
     Ok(format!(
-        "jack.db: {id}{}",
+        "jack.db: {id}{}{note}",
         if new { "" } else { " (already kept)" }
     ))
 }

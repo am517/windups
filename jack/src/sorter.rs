@@ -19,6 +19,10 @@ pub fn merge(results: &[(String, Meta)], cfg: &MergeCfg) -> Meta {
     let keys: std::collections::BTreeSet<&String> =
         results.iter().flat_map(|(_, m)| m.keys()).collect();
     for k in keys {
+        // each source's own label stays with that source (see labels.rs)
+        if k == crate::labels::KEY {
+            continue;
+        }
         let order = cfg.fields.get(k).unwrap_or(&cfg.default);
         if cfg.longest.contains(k) {
             let ranked = order

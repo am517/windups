@@ -41,6 +41,14 @@ impl Itunes<'_> {
             "itunes_id",
             s(&hit["trackId"]).or(s(&hit["collectionId"])),
         );
+        // iTunes states the kind (podcast, feature-movie, tv-episode, ...)
+        put(
+            &mut m,
+            crate::labels::KEY,
+            s(&hit["kind"])
+                .or(s(&hit["wrapperType"]))
+                .map(|k| k.to_lowercase()),
+        );
         let art = s(&hit["artworkUrl100"]).map(|u| u.replace("100x100bb", &self.cfg.art_size));
         put(
             &mut m,

@@ -113,6 +113,8 @@ mod tests {
             conflicts: vec![],
             from: "jack".into(),
             caller: None,
+            qualities: None,
+            labels: Vec::new(),
         };
         let mut good = Vec::new();
         h.write_json(&mut good).unwrap();
@@ -165,6 +167,8 @@ mod tests {
             conflicts: vec![],
             from: "jack".into(),
             caller: None,
+            qualities: None,
+            labels: Vec::new(),
         };
         (f, json_of(&h))
     }

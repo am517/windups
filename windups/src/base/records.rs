@@ -330,6 +330,8 @@ mod tests {
             conflicts: vec![],
             from: "kate".into(),
             caller: None,
+            qualities: None,
+            labels: Vec::new(),
         }
     }
 
