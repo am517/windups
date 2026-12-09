@@ -173,6 +173,131 @@ pub fn audio_keys(items: &[u32], sample: u32) -> Vec<Key> {
     )
 }
 
+/// Index keys of a video: the pieces of every frame hash, band numbered per algorithm
+/// (algorithm position * 16 + piece), each distinct piece once. `hashes` are (algo, hex value)
+/// in frame order.
+pub fn frame_keys<'a>(hashes: impl Iterator<Item = (&'a str, &'a str)>, bands: u32) -> Vec<Key> {
+    let mut algos: Vec<&str> = Vec::new();
+    let mut keys = Vec::new();
+    for (a, value) in hashes {
+        let pos = algos.iter().position(|x| *x == a).unwrap_or_else(|| {
+            algos.push(a);
+            algos.len() - 1
+        });
+        if let Some(v) = hex_u64(value) {
+            keys.extend(
+                bit_keys(v, bands)
+                    .into_iter()
+                    .map(|(b, k)| (pos as i64 * 16 + b, k)),
+            );
+        }
+    }
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
+/// Index spaces of a file rebuilt from its stored hashes: the same spaces and keys the look-alike
+/// passes make when they record a file.
+pub fn spaces_of(hashes: &[crate::store::HashRecord], cfg: &IndexCfg) -> Vec<(String, Vec<Key>)> {
+    use crate::kinds::HashKind;
+    use std::collections::BTreeMap;
+    let mut still: BTreeMap<(String, String), Vec<Key>> = BTreeMap::new();
+    let mut frames: BTreeMap<String, Vec<(&str, &str)>> = BTreeMap::new();
+    let mut audio: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+    let mut cues: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut out = Vec::new();
+    for h in hashes {
+        match h.kind {
+            HashKind::Perceptual if h.start_ms.is_some() => {
+                frames
+                    .entry(h.params.clone())
+                    .or_default()
+                    .push((&h.algo, &h.value));
+            }
+            HashKind::Perceptual => {
+                if let Some(v) = hex_u64(&h.value) {
+                    still.insert(
+                        (h.algo.clone(), h.params.clone()),
+                        bit_keys(v, cfg.image_bands),
+                    );
+                }
+            }
+            HashKind::Audio if h.algo == "chromaprint" => {
+                if let Some(items) = crate::audio::from_hex(&h.value) {
+                    audio.insert(h.params.clone(), items);
+                }
+            }
+            HashKind::TextSim if h.algo == "minhash" => {
+                if let Some(s) = h.blob.as_deref().and_then(crate::textsim::from_blob) {
+                    out.push((
+                        format!("text_sim/minhash/{}", h.params),
+                        minhash_keys(&s.minhash, cfg.minhash_rows),
+                    ));
+                }
+            }
+            HashKind::Subtitle if h.algo == "cue64" => {
+                if let Ok(v) = u64::from_str_radix(&h.value, 16) {
+                    cues.entry(h.params.clone()).or_default().push(v);
+                }
+            }
+            _ => {}
+        }
+    }
+    out.extend(
+        still
+            .into_iter()
+            .map(|((a, p), k)| (format!("perceptual/{a}/{p}"), k)),
+    );
+    out.extend(frames.into_iter().map(|(p, v)| {
+        (
+            format!("video/{p}"),
+            frame_keys(v.into_iter(), cfg.video_bands),
+        )
+    }));
+    out.extend(audio.into_iter().map(|(p, v)| {
+        (
+            format!("audio/chromaprint/{p}"),
+            audio_keys(&v, cfg.audio_sample),
+        )
+    }));
+    out.extend(
+        cues.into_iter()
+            .map(|(p, v)| (format!("subtitle/cue64/{p}"), sequence_keys(v))),
+    );
+    out
+}
+
+/// Gives `file_id` its index keys from its stored hashes. Returns the number of spaces set.
+pub fn index_file(
+    store: &mut crate::store::Store,
+    cfg: &IndexCfg,
+    file_id: i64,
+) -> Result<usize, String> {
+    let spaces = spaces_of(&store.hashes_of(file_id)?, cfg);
+    for (space, keys) in &spaces {
+        set(store.conn(), file_id, space, keys)?;
+    }
+    Ok(spaces.len())
+}
+
+/// Files that have look-alike hashes but no index keys at all (recorded before the index
+/// existed, or received from a peer), up to `limit`.
+pub fn unindexed(c: &Connection, limit: usize) -> Result<Vec<i64>, String> {
+    let mut st = c
+        .prepare(
+            "SELECT DISTINCT h.file_id FROM hashes h
+             WHERE h.kind IN ('perceptual', 'audio', 'text_sim', 'subtitle')
+               AND NOT EXISTS (SELECT 1 FROM hash_bands b WHERE b.file_id = h.file_id)
+             ORDER BY h.file_id LIMIT ?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map([limit as i64], |r| r.get::<_, i64>(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
 /// One index space for a file: its name, its keys and the shared keys a candidate needs.
 pub type Space = (String, Vec<Key>, usize);
 
@@ -223,6 +348,46 @@ mod tests {
         assert_eq!(bit_keys(v, 1), vec![(0, v as i64)]);
         assert_eq!(hex_u64("ff"), Some(0xff << 56));
         assert_eq!(minhash_keys(&[1, 2, 3, 4, 5], 2).len(), 2);
+    }
+
+    #[test]
+    fn rebuilt_keys_equal_the_keys_made_when_recording() {
+        use crate::tlookalike::{TextCfgs, record_text};
+        let d = tempfile::tempdir().unwrap();
+        let mut s = crate::store::Store::open(&d.path().join("larry.db"), 5).unwrap();
+        let f = d.path().join("a.srt");
+        let lines: String = (0..30)
+            .map(|i| {
+                format!(
+                    "{}\n00:00:{:02},000 --> 00:00:{:02},500\nline number {i} of the story\n\n",
+                    i + 1,
+                    i,
+                    i
+                )
+            })
+            .collect();
+        std::fs::write(&f, lines).unwrap();
+        let cfg = TextCfgs::default();
+        let (id, _, _) = record_text(&mut s, &f, None, &cfg).unwrap();
+        let snapshot = |s: &mut crate::store::Store| -> Vec<(i64, i64, i64)> {
+            let mut st = s
+                .conn()
+                .prepare(
+                    "SELECT space, band, key FROM hash_bands WHERE file_id = ?1 ORDER BY 1, 2, 3",
+                )
+                .unwrap();
+            st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        let before = snapshot(&mut s);
+        assert!(before.len() > 30, "{}", before.len());
+        s.conn().execute("DELETE FROM hash_bands", []).unwrap();
+        assert_eq!(unindexed(s.conn(), 10).unwrap(), vec![id]);
+        assert_eq!(index_file(&mut s, &cfg.index, id).unwrap(), 2);
+        assert_eq!(snapshot(&mut s), before);
+        assert!(unindexed(s.conn(), 10).unwrap().is_empty());
     }
 
     #[test]

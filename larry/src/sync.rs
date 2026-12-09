@@ -6,7 +6,8 @@
 //!   exact hashes (`exact`, `exact_partial`).
 //! - **Optional:** every other hash kind, sent only when the peer lists it; the rest are dropped
 //!   and named in the report. An older peer that does not know hello gets the core only.
-//! - **Receiving:** a record is refused only when it is not JSON or has no `file.path`. A hash
+//! - **Receiving:** received look-alike hashes get index keys at once, so they are found by the
+//!   look-alike passes like local ones. A record is refused only when it is not JSON or has no `file.path`. A hash
 //!   kind this build does not know is stored with its raw name; unknown fields are kept as JSON
 //!   in `sync_extras`. Sending the same record twice stores nothing new.
 //!
@@ -147,7 +148,11 @@ pub fn trim(
 
 /// Stores a received record. Refused (Err) only when it is not JSON or has no `file.path`.
 /// Returns the stored file id.
-pub fn receive(store: &mut Store, record: &str) -> Result<i64, String> {
+pub fn receive(
+    store: &mut Store,
+    record: &str,
+    idx: &crate::index::IndexCfg,
+) -> Result<i64, String> {
     let v: Value = serde_json::from_str(record).map_err(|e| format!("not JSON: {e}"))?;
     let file = v.get("file").and_then(Value::as_object);
     let path = file
@@ -226,6 +231,9 @@ pub fn receive(store: &mut Store, record: &str) -> Result<i64, String> {
             )
             .map_err(|e| format!("sync_extras insert: {e}"))?;
     }
+    if idx.enabled {
+        crate::index::index_file(store, idx, rec.file_id)?;
+    }
     Ok(rec.file_id)
 }
 
@@ -289,6 +297,8 @@ pub fn sync_files(
 pub struct StorePeer {
     pub store: Store,
     pub caps: Option<Capabilities>,
+    /// Index settings used to give received hashes their index keys.
+    pub index: crate::index::IndexCfg,
 }
 
 impl SyncTarget for StorePeer {
@@ -300,7 +310,7 @@ impl SyncTarget for StorePeer {
     }
 
     fn send(&mut self, _id: &str, record: &str) -> Result<(), SendError> {
-        receive(&mut self.store, record)
+        receive(&mut self.store, record, &self.index)
             .map(|_| ())
             .map_err(SendError::Rejected)
     }
@@ -354,6 +364,7 @@ mod tests {
         let mut peer = StorePeer {
             store: store(d.path(), "b.db"),
             caps: None,
+            index: Default::default(),
         };
         let r = sync_files(&a, &mut peer, &[id], 10).unwrap();
         assert!(r.older_peer);
@@ -374,6 +385,7 @@ mod tests {
         let mut peer = StorePeer {
             store: store(d.path(), "b.db"),
             caps: Some(capabilities_for(5, &["perceptual"])),
+            index: Default::default(),
         };
         let r = sync_files(&a, &mut peer, &[id], 10).unwrap();
         assert!(!r.older_peer);
@@ -393,6 +405,7 @@ mod tests {
         let mut peer = StorePeer {
             store: store(d.path(), "b.db"),
             caps: Some(local_capabilities(99)),
+            index: Default::default(),
         };
         let r = sync_files(&a, &mut peer, &[id], 10).unwrap();
         assert!(r.dropped_kinds.is_empty());
@@ -406,7 +419,7 @@ mod tests {
         let rec = r#"{"v":1,"from":"phone","file":{"path":"/x.mkv","size":5,"device":"tablet"},
             "hashes":[{"kind":"exact","algo":"blake3","value":"b3:cc"},
                       {"kind":"future_kind","algo":"wavelet","value":"abcd","confidence":0.9}]}"#;
-        let id = receive(&mut b, rec).unwrap();
+        let id = receive(&mut b, rec, &Default::default()).unwrap();
         assert_eq!(kinds(&b, id), vec!["exact", "future_kind"]);
         let hs = b.hashes_of(id).unwrap();
         assert_eq!(hs[1].kind, HashKind::Unknown);
@@ -427,8 +440,28 @@ mod tests {
             trim(&record_json(&b, id).unwrap(), Some(&local_capabilities(5))).unwrap();
         assert!(t.contains("future_kind") && dropped.is_empty());
         // Only missing core data is refused.
-        assert!(receive(&mut b, "not json").is_err());
-        assert!(receive(&mut b, r#"{"v":1,"file":{"size":1}}"#).is_err());
+        assert!(receive(&mut b, "not json", &Default::default()).is_err());
+        assert!(receive(&mut b, r#"{"v":1,"file":{"size":1}}"#, &Default::default()).is_err());
+    }
+
+    #[test]
+    fn received_hashes_get_index_keys() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, id) = sender(d.path());
+        let mut peer = StorePeer {
+            store: store(d.path(), "b.db"),
+            caps: Some(local_capabilities(5)),
+            index: Default::default(),
+        };
+        sync_files(&a, &mut peer, &[id], 10).unwrap();
+        let q = crate::index::bit_keys(0x00ff_00ff_00ff_00ff, 8);
+        let space = format!("perceptual/dhash/{}", "");
+        let c = peer.store.conn();
+        assert_eq!(
+            crate::index::candidates(c, &space, &q, 0, 1).unwrap(),
+            vec![(1, 8)]
+        );
+        assert!(crate::index::unindexed(c, 10).unwrap().is_empty());
     }
 
     #[test]

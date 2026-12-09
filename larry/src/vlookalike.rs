@@ -79,32 +79,6 @@ fn stored_sequences(
     Ok(out)
 }
 
-/// Index keys of a video: the pieces of every frame hash, band numbered per algorithm
-/// (algorithm position * 16 + piece), each distinct piece once.
-fn frame_keys(frames: &[video::FrameHashes], bands: u32) -> Vec<crate::index::Key> {
-    let mut algos: Vec<&str> = Vec::new();
-    let mut keys = Vec::new();
-    for f in frames {
-        for h in &f.hashes {
-            let a = h.algo.as_str();
-            let pos = algos.iter().position(|x| *x == a).unwrap_or_else(|| {
-                algos.push(a);
-                algos.len() - 1
-            });
-            if let Some(v) = crate::index::hex_u64(&h.value) {
-                keys.extend(
-                    crate::index::bit_keys(v, bands)
-                        .into_iter()
-                        .map(|(b, k)| (pos as i64 * 16 + b, k)),
-                );
-            }
-        }
-    }
-    keys.sort_unstable();
-    keys.dedup();
-    keys
-}
-
 fn frame_records(frames: &[video::FrameHashes], cfg: &VideoCfg) -> Vec<HashRecord> {
     let p = params(cfg);
     let step = (1000.0
@@ -164,7 +138,13 @@ pub fn record_video(
         rec.file_id,
         &[(
             format!("video/{}", params(cfg)),
-            frame_keys(&frames, cfg.index.video_bands),
+            crate::index::frame_keys(
+                frames
+                    .iter()
+                    .flat_map(|f| &f.hashes)
+                    .map(|h| (h.algo.as_str(), h.value.as_str())),
+                cfg.index.video_bands,
+            ),
             cfg.index.video_min_votes,
         )],
     )
