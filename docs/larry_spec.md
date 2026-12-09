@@ -19,3 +19,5 @@ Larry is the hashing windup. Drafted Nov 26, 2026 from existing sources only; up
 1. **Full-hash pass**: who starts it and when ("as resources permit": Walter, a person, idle time)? What counts as enough resources?
 2. **Perceptual fingerprint tools**: ffmpeg (external, detected at runtime) and Chromaprint (`fpcalc`) are OK as optional local tools?
 3. **Where hashes live**: as a full windup, `larry.db` first (own records first, coding_guidelines §4) then synced to Daniel? And does Daniel keep calling him while storing, or does Larry get files another way?
+
+- `larry list [-j]`: read-only. Stored files with the hash kinds each has, then open proposals (`kind`, `pair`, `score`, `offset`). The proposals table has no closed state, so every stored proposal is listed as open. larry.db is opened read-only and never created or migrated. `-j` prints the same as JSON.

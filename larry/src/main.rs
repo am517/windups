@@ -7,6 +7,10 @@ fn main() {
                 "print each file's content hash, partial by default; --store records it in larry.db (hash [--full] [--store] [-j] [--dry-run] FILE...)",
             ),
             (
+                "list",
+                "stored files with their hash kinds, and open proposals; read-only (list [-j])",
+            ),
+            (
                 "full-pass",
                 "when the device is idle, give files that only have a partial hash a whole-file hash, and index older files (full-pass [--force] [--max N] [--dry-run])",
             ),
@@ -108,6 +112,13 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("list") => match larry::list::run(&sub, flags.json) {
+            Ok(s) => print!("{s}"),
+            Err(e) => {
+                eprintln!("larry: {e}");
+                std::process::exit(2);
+            }
+        },
         Some("full-pass") => {
             let user = windups::paths::windup_config("larry");
             match larry::Config::load(Some(&user)) {

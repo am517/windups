@@ -14,6 +14,7 @@ pub mod idle;
 pub mod image;
 pub mod index;
 pub mod kinds;
+pub mod list;
 pub mod lookalike;
 pub mod media;
 pub mod propose;
