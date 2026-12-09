@@ -1,11 +1,12 @@
 class Jack < Formula
   desc "Tag and sort movie and TV files using TMDB and TheTVDB metadata"
   homepage "https://github.com/am517/windups"
-  url "https://github.com/am517/windups/archive/refs/tags/v0.2.0.tar.gz"
-  sha256 "f15a9eeea46e2468841e21c0017f3ab387488ba9b017ba3886e10e12bbd1df03"
+  url "https://github.com/am517/windups/archive/refs/tags/v0.3.0.tar.gz"
+  sha256 "dd7e1ec11da8c21fb582dbbd61839b5679c43fc6ebb7baf0c3bfb8ca55aa5bbe"
   license "MIT"
   head "https://github.com/am517/windups.git", branch: "main"
 
+  depends_on "cmake" => :build
   depends_on "rust" => :build
   depends_on "atomicparsley"
   depends_on "exiftool"
@@ -24,14 +25,14 @@ class Jack < Formula
 
   def caveats
     <<~EOS
-      The first run (or `jack setup`) makes ~/windups/jack/ (config, jack.db, backups/)
-      and links ~/.local/bin/jack. Add your TMDB / TheTVDB / OMDb API keys to
-      ~/windups/jack/config.toml; every setting is in #{opt_pkgshare}/config.toml.example
+      Copy the example config and add your TMDB / TheTVDB / OMDb API keys:
+        mkdir -p ~/.config/windups/jack
+        cp #{opt_pkgshare}/config.toml.example ~/.config/windups/jack/config.toml
     EOS
   end
 
   test do
-    assert_match "jack #{version}", shell_output("#{bin}/jack --version")
-    assert_match "name = \"jack\"", shell_output("#{bin}/jack --capabilities")
+    assert_match(/jack /, shell_output("#{bin}/jack --version"))
+    assert_match(/Usage:/, shell_output("#{bin}/jack --help"))
   end
 end

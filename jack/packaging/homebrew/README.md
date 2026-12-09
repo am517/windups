@@ -18,7 +18,7 @@ By default no keys are embedded, so put them in Jack's config
 `~/.local/share/windups/jack/config.toml` on Linux).
 Keys embedded in a binary can be extracted, so never ship private keys in a public bottle.
 
-## Releasing a new version
+## Releasing a new version (last: v0.3.0)
 
 1. Bump `version` in `jack/Cargo.toml`, commit, then `git tag -a vX.Y.Z && git push origin vX.Y.Z`.
 2. `curl -sL https://github.com/am517/windups/archive/refs/tags/vX.Y.Z.tar.gz | shasum -a 256`
