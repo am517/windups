@@ -285,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn the_migration_turns_each_settled_kind_into_a_legacy_label() {
+    fn the_migration_turns_each_settled_kind_into_a_legacy_label_but_not_an_unidentified_guess() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("old.db");
         {
@@ -298,6 +298,7 @@ mod tests {
             .unwrap();
             c.execute_batch(
                 "INSERT INTO media(id, kind, title) VALUES (1, 'movie', 'Mountain'), (2, 'unknown', 'x');
+                 INSERT INTO media(id, kind, title, lifecycle) VALUES (4, 'movie', 'Brokeback Mountain', 'not_identified');
                  INSERT INTO media(id, kind, title, status) VALUES (3, 'movie', 'Hit', 'candidate');",
             )
             .unwrap();

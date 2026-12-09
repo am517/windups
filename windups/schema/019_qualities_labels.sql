@@ -22,7 +22,9 @@ CREATE TABLE media_labels (
   PRIMARY KEY (media_id, label, source)
 );
 CREATE INDEX media_labels_label ON media_labels(label);
--- Each settled row's old `kind` becomes a label from source "legacy" (search hits are not works).
+-- Each settled row's old `kind` becomes a label from source "legacy". Search hits are not works,
+-- and a row Jack never identified (lifecycle not_identified) only holds his old guess: no label.
 INSERT INTO media_labels(media_id, label, source)
   SELECT id, kind, 'legacy' FROM media
-  WHERE status = 'chosen' AND kind IS NOT NULL AND kind NOT IN ('', 'unknown');
+  WHERE status = 'chosen' AND kind IS NOT NULL AND kind NOT IN ('', 'unknown')
+    AND coalesce(lifecycle, '') <> 'not_identified';

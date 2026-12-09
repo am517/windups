@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 /// Usage line for `daniel status`.
 pub fn usage() -> &'static str {
-    "usage: daniel status [--db PATH] [-j] [--dry-run]"
+    "usage: daniel status [--db PATH] [--upgrade] [-j] [--dry-run]"
 }
 
 /// One file and its media row (media fields are None when the file has no media row).
@@ -43,6 +43,14 @@ pub struct Counts {
     pub files_probed: i64,
     /// Files with a motion fraction from Larry.
     pub files_with_motion: i64,
+    /// The catalog's schema version (`PRAGMA user_version`).
+    pub schema: i64,
+}
+
+/// True when the catalog is older than this build and has not been upgraded yet. Status only
+/// reads, so labels and qualities (schema 19) do not exist until something upgrades the catalog.
+pub fn behind(n: &Counts) -> bool {
+    n.schema < windups::db::latest_version()
 }
 
 /// Does media.db have this table yet? (Status is read-only, so an older catalog is not migrated.)
@@ -106,6 +114,7 @@ pub fn counts(c: &Connection) -> Result<Counts, String> {
         media: count(c, "SELECT count(*) FROM media WHERE status <> 'candidate'")?,
         candidates: count(c, "SELECT count(*) FROM media WHERE status = 'candidate'")?,
         files_without_media: count(c, "SELECT count(*) FROM files WHERE media_id IS NULL")?,
+        schema: count(c, "PRAGMA user_version")?,
         labels: label_counts(c)?,
         files_probed: if has_table(c, "media_qualities") {
             count(
@@ -146,18 +155,27 @@ pub fn human(rows: &[FileRow], n: &Counts) -> String {
         "files: {}; media: {}; candidates: {}; files without media: {}\n",
         n.files, n.media, n.candidates, n.files_without_media
     );
-    let labels: Vec<String> = n.labels.iter().map(|(l, k)| format!("{l} {k}")).collect();
-    let _ = writeln!(
-        out,
-        "labels: {}; files probed: {}; with motion fraction: {}",
-        if labels.is_empty() {
-            "none".to_string()
-        } else {
-            labels.join(", ")
-        },
-        n.files_probed,
-        n.files_with_motion
-    );
+    if behind(n) {
+        let _ = writeln!(
+            out,
+            "labels: not available yet (catalog is on schema {}, this build is {}; `daniel status --upgrade` upgrades it)",
+            n.schema,
+            windups::db::latest_version()
+        );
+    } else {
+        let labels: Vec<String> = n.labels.iter().map(|(l, k)| format!("{l} {k}")).collect();
+        let _ = writeln!(
+            out,
+            "labels: {}; files probed: {}; with motion fraction: {}",
+            if labels.is_empty() {
+                "none".to_string()
+            } else {
+                labels.join(", ")
+            },
+            n.files_probed,
+            n.files_with_motion
+        );
+    }
     for r in rows {
         let _ = writeln!(out, "  path: {}", r.path);
         let _ = writeln!(out, "    kind: {}", show(&r.kind));
@@ -194,6 +212,8 @@ pub fn json(rows: &[FileRow], n: &Counts) -> String {
             "files_probed": n.files_probed,
             "files_with_motion": n.files_with_motion,
         },
+        "schema": n.schema,
+        "schema_latest": windups::db::latest_version(),
         "files": files,
     })
     .to_string()
@@ -202,7 +222,7 @@ pub fn json(rows: &[FileRow], n: &Counts) -> String {
 
 /// Parse `[--db PATH] [-j]` and read media.db read-only.
 pub fn run(args: &[String]) -> Result<String, String> {
-    let (mut db, mut json_out) = (String::new(), false);
+    let (mut db, mut json_out, mut upgrade, mut dry_run) = (String::new(), false, false, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -213,8 +233,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     .clone()
             }
             "-j" | "--json" => json_out = true,
+            "--upgrade" => upgrade = true,
             // Status only reads, so a dry run is the same run.
-            "--dry-run" | "-n" => {}
+            "--dry-run" | "-n" => dry_run = true,
             s => return Err(format!("unexpected argument: {s}\n{}", usage())),
         }
     }
@@ -223,6 +244,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
     } else {
         PathBuf::from(db)
     };
+    // The one write: bring an older catalog up to this build's schema, when asked (not on a dry run).
+    if upgrade && !dry_run && path.exists() {
+        windups::db::open(&path).map_err(|e| format!("cannot upgrade {}: {e}", path.display()))?;
+    }
     let Some(c) = crate::find::open_read_only(Path::new(&path))? else {
         let note = format!("no media.db yet ({})", path.display());
         return Ok(if json_out {
@@ -285,6 +310,7 @@ mod tests {
                 labels: Vec::new(),
                 files_probed: 0,
                 files_with_motion: 0,
+                schema: windups::db::latest_version(),
             }
         );
         let text = human(&rows, &n);
@@ -299,6 +325,42 @@ mod tests {
         assert_eq!(j["counts"]["files"], 2);
         assert_eq!(j["files"][0]["kind"], "movie");
         assert!(j["files"][1]["kind"].is_null());
+    }
+
+    #[test]
+    fn an_older_catalog_says_labels_are_not_available_instead_of_none_and_upgrade_fixes_it() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("old.db");
+        {
+            let mut c = rusqlite::Connection::open(&p).unwrap();
+            windups::base::schema::migrate(
+                &mut c,
+                "media.db",
+                &windups::db::MIGRATIONS_FOR_TESTS[..18],
+            )
+            .unwrap();
+            c.execute_batch("INSERT INTO media(id, kind, title) VALUES (1, 'movie', 'Heat');")
+                .unwrap();
+        }
+        let args = |extra: &[&str]| -> Vec<String> {
+            ["--db", p.to_str().unwrap()]
+                .iter()
+                .chain(extra)
+                .map(|s| s.to_string())
+                .collect()
+        };
+        let before = run(&args(&[])).unwrap();
+        assert!(
+            before.contains("labels: not available yet (catalog is on schema 18"),
+            "{before}"
+        );
+        assert!(
+            run(&args(&["--upgrade", "--dry-run"]))
+                .unwrap()
+                .contains("not available yet")
+        );
+        let after = run(&args(&["--upgrade"])).unwrap();
+        assert!(after.contains("labels: movie 1;"), "{after}");
     }
 
     #[test]
