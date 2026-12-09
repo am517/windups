@@ -101,6 +101,8 @@ pub fn run(args: &[String], json_flag: bool) -> Result<String, String> {
                 i += 1;
             }
             "-j" | "--json" => json_out = true,
+            // Listing only reads, so a dry run is the same run.
+            "--dry-run" | "-n" => {}
             s => {
                 return Err(format!(
                     "unexpected argument: {s}\nusage: kate list [--config PATH] [-j]\nexample: kate list\n-h for help"

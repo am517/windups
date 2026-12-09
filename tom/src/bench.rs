@@ -52,6 +52,8 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
             "--queries" => r.queries = req_usize(&mut it, "--queries")?,
             "--k" => r.k = Some(req_usize(&mut it, "--k")?),
             "-j" | "--json" => r.json = true,
+            // The benchmark only reads and prints, so a dry run is the same run.
+            "--dry-run" | "-n" => {}
             s if s.starts_with('-') => return Err(format!("unknown argument: {s}\n{}", usage())),
             s => return Err(format!("unexpected argument: {s}\n{}", usage())),
         }

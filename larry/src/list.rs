@@ -146,7 +146,7 @@ pub fn json(files: &[FileHashes], props: &[Proposal]) -> String {
 pub fn run(args: &[String], json_out: bool) -> Result<String, String> {
     if let Some(s) = args
         .iter()
-        .find(|a| a.as_str() != "-j" && a.as_str() != "--json")
+        .find(|a| !matches!(a.as_str(), "-j" | "--json" | "--dry-run" | "-n"))
     {
         return Err(format!(
             "unexpected argument: {s}\nusage: larry list [-j]\nexample: larry list -j\n-h for help"

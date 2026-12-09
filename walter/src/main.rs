@@ -42,11 +42,15 @@ fn main() {
     }
     let (flags, args) = windups::base::flags::Flags::take(&args);
     if walter::universal::is_command(&args) {
-        std::process::exit(walter::universal::main(&args));
+        std::process::exit(walter::universal::main(&args, flags.dry_run));
     }
     let r = match args.first().map(String::as_str) {
         Some(cmd @ ("pending" | "patrol" | "note")) => {
-            walter::run(cmd, &args[1..], &walter::caller::Process)
+            let mut rest = args[1..].to_vec();
+            if flags.dry_run {
+                rest.push("--dry-run".into());
+            }
+            walter::run(cmd, &rest, &walter::caller::Process)
         }
         Some("links") => {
             let mut rest = args[1..].to_vec();

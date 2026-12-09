@@ -92,7 +92,7 @@ pub fn is_command(args: &[String]) -> bool {
     commands::parse(args).is_some() || args.first().is_some_and(|a| a == "audit")
 }
 
-pub fn main(args: &[String]) -> i32 {
+pub fn main(args: &[String], dry_run: bool) -> i32 {
     let mut config: Option<PathBuf> = None;
     let mut rest = Vec::new();
     let mut it = args.iter();
@@ -105,6 +105,17 @@ pub fn main(args: &[String]) -> i32 {
     }
     let cmd = commands::parse(&rest)
         .unwrap_or_else(|| Command::Action(rest[0].clone(), rest[1..].to_vec()));
+    let cmd = if dry_run {
+        match commands::apply_dry_run(cmd) {
+            Ok(c) => c,
+            Err(r) => {
+                println!("{}", r.text);
+                return 0;
+            }
+        }
+    } else {
+        cmd
+    };
     let talk = matches!(cmd, Command::Talk(_));
     let r = Walter::open(config.as_deref()).and_then(|mut w| {
         let hooks = Hooks {

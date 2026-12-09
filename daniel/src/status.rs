@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 /// Usage line for `daniel status`.
 pub fn usage() -> &'static str {
-    "usage: daniel status [--db PATH] [-j]"
+    "usage: daniel status [--db PATH] [-j] [--dry-run]"
 }
 
 /// One file and its media row (media fields are None when the file has no media row).
@@ -143,6 +143,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     .clone()
             }
             "-j" | "--json" => json_out = true,
+            // Status only reads, so a dry run is the same run.
+            "--dry-run" | "-n" => {}
             s => return Err(format!("unexpected argument: {s}\n{}", usage())),
         }
     }

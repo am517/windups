@@ -14,6 +14,8 @@ The syntax is the same on every windup. Each windup implements it compatibly, an
 | `--dry-run` | Change nothing; say what would happen. Decided (Nov 27): every windup has it, and the dry run is recorded on the task |
 | `--no-X` | Off form of every on/off flag; last one wins |
 
+`--dry-run` in practice (built Dec 8): every built windup accepts it on every command. Commands that only read (`status`, `health`, `log`, `list`, `find`, `connected`, `ask`, `audit`, `pending`, the Tom benchmark) run as usual. Commands that would change something (`sync`, `backup`, `export`, `setup`, `serve`) print `dry run: would ...; nothing was done` and open, write and send nothing (`windups::base::commands::apply_dry_run`). `identify`, `ingest`, `archive`, `patrol` and the like work out the result and skip the writing. A dry run does not make the windup's folder or config; the one exception is that a windup opening its own database for the first time creates it empty. Where Daniel queues a task for another windup, the task row carries `dry_run` (`tasks.dry_run`) and the assignee is called with `--dry-run`.
+
 Removed: `-w/--windup` (windups talk to each other directly over rustls, never through the command line), `--caller` (rustls identifies the caller), `--config PATH` (settings live encrypted in the windup's DB).
 Flag form: `--flag value` (space form, shown in help); `--flag=value` may also work; no extra prompt, except a credential flag given without a value, which prompts hidden input, and only when a person is running it.
 

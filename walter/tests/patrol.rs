@@ -77,6 +77,15 @@ fn nothing_incomplete_is_forgotten() {
     );
     assert!(jack.called.borrow().is_empty());
     assert!(walter::run("pending", &args(&["--wake", "sammy"]), &jack).is_err());
+    // a dry-run patrol calls nobody and schedules nothing
+    let out = walter::run("patrol", &args(&["--dry-run"]), &jack).unwrap();
+    assert!(
+        out.starts_with("dry run:") && out.contains("change nothing"),
+        "{out}"
+    );
+    assert!(jack.called.borrow().is_empty());
+    let out = walter::run("pending", &args(&[]), &jack).unwrap();
+    assert!(out.starts_with("0 pending"), "{out}");
     // a patrol schedules returns: first back-off is 0 h, so both are due (one has a file) and Jack runs
     let out = walter::run("patrol", &args(&[]), &jack).unwrap();
     assert!(

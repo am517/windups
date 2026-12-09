@@ -59,7 +59,10 @@ fn main() {
         print!("{}", profile::help(cli.windup));
         return;
     }
-    universal::ensure_folder(cli.config.as_deref());
+    // A dry run makes no folder and writes no config.
+    if !cli.dry_run {
+        universal::ensure_folder(cli.config.as_deref());
+    }
     crate::handoff::set_caller(cli.caller.clone());
     if !cli.windup && !cli.paths.is_empty() && !(cli.set && secrets::has_secret(&cli)) {
         let listed = cli

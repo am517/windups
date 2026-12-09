@@ -181,6 +181,12 @@ impl Windup for Jack {
     }
     fn action(&mut self, name: &str, rest: &[String]) -> Result<String, String> {
         if name == "setup" {
+            if rest.iter().any(|a| a == "--dry-run") {
+                return Ok(
+                    "dry run: would make my folder and write a starter config; nothing was done"
+                        .into(),
+                );
+            }
             let n = first_run(&self.layout)?;
             return Ok(if n.is_empty() {
                 "already set up".into()
@@ -284,6 +290,17 @@ pub fn main(args: &[String]) -> i32 {
     } else {
         return 2;
     };
+    let cmd = if uf.dry_run {
+        match commands::apply_dry_run(cmd) {
+            Ok(c) => c,
+            Err(r) => {
+                println!("{}", r.text);
+                return 0;
+            }
+        }
+    } else {
+        cmd
+    };
     let to_stdout = matches!(&cmd, Command::Export(None))
         || matches!(&cmd, Command::Export(Some(d)) if d == "-");
     let talk = matches!(cmd, Command::Talk(_));
@@ -298,7 +315,9 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("ran: jack status");
         return status_only(config_arg.as_deref(), uf.json || uf.windup);
     }
-    ensure_folder(config_arg.as_deref());
+    if !uf.dry_run {
+        ensure_folder(config_arg.as_deref());
+    }
     let r = Jack::open(config_arg.as_deref()).and_then(|mut j| {
         let hooks = Hooks {
             helper: &windups::base::talk::NoHelper,

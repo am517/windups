@@ -88,6 +88,23 @@ pub fn run(cmd: &str, args: &[String], caller: &dyn caller::Caller) -> Result<St
         all.iter().for_each(|p| out += &line(p));
         return Ok(out);
     }
+    if a.dry_run {
+        // Read only: what is due and which files Jack would be called with. No waking, sweeping,
+        // calling or stamping.
+        let items = if a.all {
+            windups::returns::pending(&c)
+        } else {
+            windups::returns::due(&c)
+        }
+        .map_err(e)?;
+        let files = patrol::files(&items);
+        return Ok(format!(
+            "dry run: {} due, {} with a file present; would call jack with {} file(s), wake nothing, change nothing\n",
+            items.len(),
+            files.len(),
+            files.len()
+        ));
+    }
     let woke = discover::discover(&c, &cfg, caller, &a.wake).map_err(e)?;
     if !woke.is_empty() {
         out += &format!("woke items waiting for: {}\n", woke.join(", "));

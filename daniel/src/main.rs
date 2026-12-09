@@ -59,6 +59,11 @@ fn main() {
         s
     };
     match args.first().map(String::as_str) {
+        Some("serve") if flags.dry_run => {
+            println!(
+                "dry run: would listen for the other windups on my socket; nothing was started"
+            );
+        }
         Some("serve") => {
             if let Err(e) = daniel::serve::run(&sub(&args[1..])) {
                 eprintln!("daniel: {e}");

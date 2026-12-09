@@ -81,6 +81,35 @@ pub fn parse(args: &[String]) -> Option<Command> {
     })
 }
 
+/// What `--dry-run` does to a universal command (windups_base_spec §1). Commands that only read
+/// are returned as they are. Commands that would change something come back as `Err` with the
+/// reply to print, so nothing is opened, written or sent. A windup's own action gets `--dry-run`
+/// added to its arguments and decides for itself. Call this before opening the windup's files.
+pub fn apply_dry_run(cmd: Command) -> Result<Command, Reply> {
+    let would = match &cmd {
+        Command::Sync => "send my unsynced records to Daniel and mark them synced".to_string(),
+        Command::Backup => {
+            "take a checked snapshot into my backups folder and tidy old events".to_string()
+        }
+        Command::Export(Some(d)) if d != "-" => {
+            format!("write a readable copy of my records to {d}")
+        }
+        Command::Export(_) => "write a readable copy of my records to the output".to_string(),
+        Command::Action(a, rest) => {
+            let mut rest = rest.clone();
+            if !rest.iter().any(|r| r == "--dry-run" || r == "-n") {
+                rest.push("--dry-run".into());
+            }
+            return Ok(Command::Action(a.clone(), rest));
+        }
+        _ => return Ok(cmd),
+    };
+    Err(Reply {
+        ran: format!("{} --dry-run", line(&cmd)),
+        text: format!("dry run: would {would}; nothing was done"),
+    })
+}
+
 pub fn line(c: &Command) -> String {
     match c {
         Command::Export(Some(d)) => format!("export {d}"),
@@ -417,6 +446,25 @@ pub(crate) mod tests {
     fn run(t: &mut Toy, args: &[&str]) -> Reply {
         let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         dispatch(t, parse(&a).unwrap(), &H).unwrap()
+    }
+
+    #[test]
+    fn a_dry_run_stops_commands_that_change_things_and_lets_reads_through() {
+        for c in ["sync", "backup", "export"] {
+            let cmd = parse(&[c.to_string()]).unwrap();
+            let r = apply_dry_run(cmd).err().unwrap();
+            assert!(r.text.starts_with("dry run: would "), "{}", r.text);
+            assert!(r.ran.ends_with("--dry-run"));
+        }
+        for c in ["status", "health", "log", "version"] {
+            assert!(apply_dry_run(parse(&[c.to_string()]).unwrap()).is_ok());
+        }
+        let Ok(Command::Action(_, rest)) =
+            apply_dry_run(Command::Action("identify".into(), vec!["a.mkv".into()]))
+        else {
+            panic!("an action is passed on");
+        };
+        assert_eq!(rest, ["a.mkv", "--dry-run"]);
     }
 
     #[test]
