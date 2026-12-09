@@ -248,7 +248,7 @@ base_url = "https://api.tvmaze.com"
 
 [providers.itunes]
 
-# iTunes Search API, no key: high-resolution art.
+# iTunes Search API, no key: high-resolution art. A picked iTunes hit is looked up by id at the same address with /search replaced by /lookup.
 base_url = "https://itunes.apple.com/search"
 country = "US"
 art_size = "3000x3000bb"

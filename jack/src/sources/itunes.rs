@@ -32,11 +32,53 @@ impl Itunes<'_> {
     }
 }
 
+impl Itunes<'_> {
+    /// The id and artwork of one search or lookup hit.
+    fn meta(&self, hit: &Value, tv: bool) -> Meta {
+        let mut m = Meta::new();
+        put(
+            &mut m,
+            "itunes_id",
+            s(&hit["trackId"]).or(s(&hit["collectionId"])),
+        );
+        let art = s(&hit["artworkUrl100"]).map(|u| u.replace("100x100bb", &self.cfg.art_size));
+        put(
+            &mut m,
+            if tv {
+                "season_poster_url"
+            } else {
+                "poster_url"
+            },
+            art,
+        );
+        m
+    }
+
+    /// iTunes Lookup API for one id (`{base_url}` with `/search` swapped for `/lookup`).
+    fn by_id(&self, id: &str, tv: bool) -> Result<Option<Meta>, String> {
+        let base = self.cfg.base_url.trim_end_matches('/');
+        let base = base.strip_suffix("/search").unwrap_or(base);
+        let url = format!(
+            "{base}/lookup?id={}&country={}",
+            enc(id),
+            enc(&self.cfg.country)
+        );
+        let r = self.http.get(&url, &[])?;
+        Ok(r["results"]
+            .as_array()
+            .and_then(|a| a.first())
+            .map(|hit| self.meta(hit, tv)))
+    }
+}
+
 impl Provider for Itunes<'_> {
     fn name(&self) -> &'static str {
         "itunes"
     }
     fn lookup(&self, q: &Query) -> Result<Option<Meta>, String> {
+        if let Some(id) = q.itunes.as_deref().filter(|i| !i.is_empty()) {
+            return self.by_id(id, q.is_tv());
+        }
         let (media, entity) = if q.is_tv() {
             ("tvShow", "tvSeason")
         } else {
@@ -59,23 +101,7 @@ impl Provider for Itunes<'_> {
         ) else {
             return Ok(None);
         };
-        let mut m = Meta::new();
-        put(
-            &mut m,
-            "itunes_id",
-            s(&hit["trackId"]).or(s(&hit["collectionId"])),
-        );
-        let art = s(&hit["artworkUrl100"]).map(|u| u.replace("100x100bb", &self.cfg.art_size));
-        put(
-            &mut m,
-            if q.is_tv() {
-                "season_poster_url"
-            } else {
-                "poster_url"
-            },
-            art,
-        );
-        Ok(Some(m))
+        Ok(Some(self.meta(hit, q.is_tv())))
     }
 }
 
@@ -84,6 +110,36 @@ mod tests {
     use super::*;
     use crate::providers::fake::FakeHttp;
     use serde_json::json;
+
+    #[test]
+    fn a_picked_itunes_id_is_looked_up_directly() {
+        let h = FakeHttp::new(vec![(
+            "/lookup?id=2&country=US",
+            json!({"results":[{"trackId":2,"artworkUrl100":"http://a/y/100x100bb.jpg"}]}),
+        )]);
+        let i = Itunes {
+            cfg: ItunesCfg {
+                base_url: "http://it/search".into(),
+                country: "US".into(),
+                art_size: "3000x3000bb".into(),
+                limit: 5,
+            },
+            http: &h,
+        };
+        let m = i
+            .lookup(&Query {
+                title: "x".into(),
+                itunes: Some("2".into()),
+                kind: Some("movie".into()),
+                ..Default::default()
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (m["itunes_id"].as_str(), m["poster_url"].as_str()),
+            ("2", "http://a/y/3000x3000bb.jpg")
+        );
+    }
 
     #[test]
     fn movie_art_by_year_and_tv_season_art() {

@@ -320,3 +320,39 @@ fn a_merged_three_source_2017_film_ranks_strictly_first() {
         );
     }
 }
+
+#[test]
+fn a_tvmaze_or_itunes_pick_is_fetched_by_its_own_id() {
+    use crate::providers::fake::FakeHttp;
+    use serde_json::json;
+    let h = FakeHttp::new(vec![
+        (
+            "/shows/82",
+            json!({"id":82,"name":"Saiki K","premiered":"2016-07-04","externals":{"imdb":"tt1"}}),
+        ),
+        (
+            "/lookup?id=6",
+            json!({"results":[{"collectionId":6,"artworkUrl100":"http://a/s/100x100bb.jpg"}]}),
+        ),
+    ]);
+    let mut cfg = crate::config::load(None).unwrap();
+    cfg.providers.tvmaze.base_url = "http://tm".into();
+    cfg.providers.itunes.base_url = "http://it/search".into();
+    let tv = details(
+        "tvmaze",
+        &m(&[("kind", "show"), ("title", "Saiki K"), ("tvmaze_id", "82")]),
+        &cfg,
+        &h,
+    )
+    .unwrap();
+    assert_eq!(tv.get("imdb_id").map(String::as_str), Some("tt1"));
+    let it = details(
+        "itunes",
+        &m(&[("kind", "show"), ("title", "Saiki K"), ("itunes_id", "6")]),
+        &cfg,
+        &h,
+    )
+    .unwrap();
+    assert_eq!(it.get("itunes_id").map(String::as_str), Some("6"));
+    assert!(details("tvmaze", &m(&[("title", "x")]), &cfg, &h).is_err());
+}

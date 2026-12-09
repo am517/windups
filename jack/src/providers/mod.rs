@@ -164,6 +164,10 @@ pub struct Query {
     pub thetvdb: Option<String>,
     pub wikidata: Option<String>,
     pub wikipedia: Option<String>,
+    /// TVmaze show id (from a picked candidate). Looked up by id, never searched by title.
+    pub tvmaze: Option<String>,
+    /// iTunes track or collection id (from a picked candidate).
+    pub itunes: Option<String>,
     /// Episode title guessed from the filename (text after SxxExx), a last-resort fallback.
     pub episode_title: Option<String>,
     /// Forced type: Some("tv") / Some("movie"); None = guess.

@@ -39,9 +39,10 @@ fn split_year(t: &str) -> (String, Option<String>) {
 impl Tvmaze<'_> {
     fn show(&self, q: &Query, cands: &mut Vec<Meta>) -> Result<Value, String> {
         let b = &self.cfg.base_url;
-        let url = match (&q.imdb, &q.thetvdb) {
-            (Some(i), _) => format!("{b}/lookup/shows?imdb={}", enc(i)),
-            (_, Some(t)) => format!("{b}/lookup/shows?thetvdb={}", enc(t)),
+        let url = match (&q.tvmaze, &q.imdb, &q.thetvdb) {
+            (Some(id), _, _) => format!("{b}/shows/{}", enc(id)),
+            (_, Some(i), _) => format!("{b}/lookup/shows?imdb={}", enc(i)),
+            (_, _, Some(t)) => format!("{b}/lookup/shows?thetvdb={}", enc(t)),
             _ => {
                 // title search: prefer the show that premiered in the query year (Doctor Who 1963 vs 2005)
                 let (title, year) = split_year(&q.title);
@@ -154,6 +155,34 @@ mod tests {
     use super::*;
     use crate::providers::fake::FakeHttp;
     use serde_json::json;
+
+    #[test]
+    fn a_picked_tvmaze_id_is_looked_up_directly() {
+        let h = FakeHttp::new(vec![(
+            "/shows/82",
+            json!({"id":82,"name":"Saiki K","premiered":"2016-07-04","externals":{"imdb":"tt1"}}),
+        )]);
+        let t = Tvmaze {
+            cfg: TvmazeCfg {
+                base_url: "http://tm".into(),
+            },
+            http: &h,
+        };
+        let m = t
+            .lookup_all(&Query {
+                title: "x".into(),
+                tvmaze: Some("82".into()),
+                kind: Some("tv".into()),
+                ..Default::default()
+            })
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(
+            (m["show"].as_str(), m["imdb_id"].as_str()),
+            ("Saiki K", "tt1")
+        );
+    }
 
     #[test]
     fn show_and_episode_by_imdb() {

@@ -283,6 +283,14 @@ pub fn details(
             }
             q.wikidata.clone().or_else(|| q.imdb.clone())
         }
+        "tvmaze" => {
+            q.tvmaze = hit.get("tvmaze_id").cloned();
+            q.tvmaze.clone()
+        }
+        "itunes" => {
+            q.itunes = hit.get("itunes_id").cloned();
+            q.itunes.clone()
+        }
         _ => return Err(format!("{source} has no lookup by id in Jack yet")),
     };
     if id.is_none_or(|i| i.is_empty()) {
