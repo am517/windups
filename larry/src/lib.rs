@@ -16,6 +16,7 @@ pub mod media;
 pub mod propose;
 pub mod record;
 pub mod store;
+pub mod textsim;
 pub mod video;
 pub mod vlookalike;
 

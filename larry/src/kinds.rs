@@ -15,7 +15,7 @@ pub enum HashKind {
     Audio,
     /// Subtitle text hashes.
     Subtitle,
-    /// Text similarity sketch (simhash, minhash).
+    /// Text similarity sketch (minhash).
     TextSim,
     /// Content-defined chunk hash, for diffs.
     Chunk,
