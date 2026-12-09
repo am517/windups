@@ -101,3 +101,5 @@ These lines are also shown in `jack --help`.
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+- `jack status [-j]` lists each record under the summary: `file`, `created`, and `synced` (a UTC time, or `not yet synced`). It is read-only: it skips first-run setup and opens jack.db read-only, so a missing jack.db is reported, not created. `-j` prints the same as JSON.

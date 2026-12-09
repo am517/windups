@@ -41,6 +41,7 @@ mod sorter;
 mod source_id;
 mod sources;
 mod stage;
+mod status;
 mod sync;
 #[cfg(test)]
 mod testutil;

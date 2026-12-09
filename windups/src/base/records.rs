@@ -116,6 +116,17 @@ impl Records {
         })
     }
 
+    /// Opens an existing DB read-only: no create, no migration, no journal change.
+    /// `None` when the file is not there.
+    pub fn open_read_only(name: &'static str, path: &Path) -> Result<Option<Self>, String> {
+        if path == Path::new(":memory:") || !path.exists() {
+            return Ok(None);
+        }
+        let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Some(Self { c, name, salt: &[] }))
+    }
+
     pub fn conn(&mut self) -> &mut Connection {
         &mut self.c
     }

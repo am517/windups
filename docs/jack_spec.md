@@ -141,3 +141,5 @@ Global flags and commands are in [windups_base_spec.md](windups_base_spec.md); t
 - Sammy: needs_judgment, the can't-decide conversations (§3) and fluid phrasing (§4).
 - Lauren: takes over tagging, art and sorting later.
 - Walter: audits `jack.db` read-only.
+
+- `jack status [-j]` lists each record under the summary: `file`, `created`, and `synced` (a UTC time, or `not yet synced`). It is read-only: it skips first-run setup and opens jack.db read-only, so a missing jack.db is reported, not created. `-j` prints the same as JSON.

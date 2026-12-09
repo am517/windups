@@ -16,6 +16,24 @@ pub struct Jack {
 
 const ACTIONS: &[&str] = &["identify", "setup", "ask"];
 
+/// `jack status`, read-only. Exit 0 ok, 2 error.
+fn status_only(config_arg: Option<&Path>, json: bool) -> i32 {
+    match crate::status::run(config_arg, json) {
+        Ok(text) => {
+            print!("{}", text);
+            0
+        }
+        Err(e) => {
+            if json {
+                println!("{}", windups::base::flags::error_json(&e));
+            } else {
+                eprintln!("jack: {e}");
+            }
+            2
+        }
+    }
+}
+
 /// `jack <universal command|action> ...`, unless a file or folder of that name is meant.
 pub fn is_command(args: &[String]) -> bool {
     let (_, rest) = windups::base::flags::Flags::take(args);
@@ -121,6 +139,9 @@ impl Windup for Jack {
             };
             out.push_str(&format!("  refused: {file} - {reason}\n"));
         }
+        out.push_str(&crate::status::human(&crate::status::records(
+            self.archive.conn(),
+        )?));
         Ok(out)
     }
     fn sync(&mut self) -> Result<String, String> {
@@ -256,7 +277,6 @@ pub fn actions() -> Vec<Action> {
 pub fn main(args: &[String]) -> i32 {
     let (uf, args) = windups::base::flags::Flags::take(args);
     let (config_arg, rest) = split_config(&args);
-    ensure_folder(config_arg.as_deref());
     let cmd = if let Some(c) = commands::parse(&rest) {
         c
     } else if rest.first().is_some_and(|s| ACTIONS.contains(&s.as_str())) {
@@ -267,6 +287,11 @@ pub fn main(args: &[String]) -> i32 {
     let to_stdout = matches!(&cmd, Command::Export(None))
         || matches!(&cmd, Command::Export(Some(d)) if d == "-");
     let talk = matches!(cmd, Command::Talk(_));
+    // `status` only reads: no first-run setup, and jack.db is opened read-only.
+    if matches!(cmd, Command::Status) {
+        return status_only(config_arg.as_deref(), uf.json || uf.windup);
+    }
+    ensure_folder(config_arg.as_deref());
     let r = Jack::open(config_arg.as_deref()).and_then(|mut j| {
         let hooks = Hooks {
             helper: &windups::base::talk::NoHelper,
