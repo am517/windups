@@ -141,3 +141,73 @@ Decisions:
   other codecs that need the ffmpeg fallback.
 - **Subtitle-text hashes:** left for card 5 (text similarity), which builds the text sketches they
   would reuse.
+
+## Text, chunks and subtitles (card 5)
+
+Fixtures (generated, not committed): 33 base texts (26 Markdown documents of 2.5 to 36 KB and 7
+licence texts). Each has 9 edits: 1%, 5% and 20% of words with a typo, re-wrapped to 60
+columns, a new paragraph inserted (10%), one 10% span deleted, 30% new text appended, the middle
+40% as an excerpt, and paragraphs shuffled. Positive pairs: an edit and its base (33 per edit).
+Negative pairs: an edit or base against every other base (9,504).
+
+Text sketch (3-word shingles. 1-word shingles cannot separate different texts: overlap between
+different texts reached Jaccard 0.59 and containment 1.0. With 5-word shingles the 20% typo texts
+fell to Jaccard 0.21):
+
+| Method | Typo 1% / 5% | Typo 20% | Re-wrap / reorder | Insert / delete / append | Excerpt 40% | FP |
+|---|---|---|---|---|---|---|
+| Simhash 64-bit, max 10 bits | 33/33, 23/33 | 4/33 | 33/33, 33/33 | 32/33, 30/33, 18/33 | 0/33 | 0 |
+| Minhash 64 | 33/33 each | 27/33 | 33/33 each | 33/33 each | 33/33 (26 as excerpt) | 1 |
+| **Minhash 128** | 33/33 each | 30/33 | 33/33 each | 33/33 each | 33/33 (32 as excerpt) | 0 |
+| Minhash 256 | 33/33 each | 31/33 | 33/33 each | 33/33 each | 33/33 (33 as excerpt) | 0 |
+
+(Simhash: the closest two different texts were 19 bits apart, the farthest edits 25 bits.)
+Highest overlap seen between different texts: Jaccard 0.19, containment 0.59 (minhash 128). Cost: shingles + minhash 128 about 32 ms per MB of text (simhash 22 ms/MB,
+minhash 256 64 ms/MB); stored 512 bytes per text (1 KB as hex).
+
+Subtitles: 9 subtitle files of 60 to 400 cues made from the base texts, each with 8 variants:
+shifted 2.5 s, WebVTT, SubStation (ASS), re-wrapped onto two lines with italics, 10% of cues with
+a typo, a clip (30% to 60%, re-timed from 0), a frame-rate change (25 to 23.976 fps) and pairs of
+cues merged. Negative pairs: 576.
+
+| Variant | Cue hashes (offset) | Text sketch |
+|---|---|---|
+| Shifted / VTT / ASS / re-wrapped | 9/9 same each (offset exact, within 6 ms for ASS centiseconds) | 9/9 |
+| 10% typos | 9/9 same (81 to 94% of cues) | 9/9 |
+| Clip | 9/9 clip, offset right | 9/9 clip |
+| Frame rate 25 to 23.976 | 0/9 with offset only; **9/9** with the straight-line fit | 9/9 |
+| Cues merged in pairs | 0/9 (expected limit) | 9/9 |
+| FP | 0/576 | 0/576 |
+
+Cost: parse and hash 15 to 22 ms per MB of subtitles; one row per cue (about 60 bytes).
+
+Chunks (FastCDC, BLAKE3 per chunk; share of the edited file's bytes found in unchanged chunks,
+weighted by size; ideal is about 90% for insert/delete and 77% for append):
+
+| min / avg / max bytes | Typo 1% | Insert 10% | Delete 10% | Append 30% | Rows per MB | Speed |
+|---|---|---|---|---|---|---|
+| **256 / 1024 / 4096** | 28% | 72% | 76% | 70% | 928 | 2.5 ms/MB |
+| 512 / 2048 / 8192 | 14% | 56% | 61% | 66% | 513 | 1.9 ms/MB |
+| 2048 / 8192 / 32768 | 1% | 31% | 32% | 33% | 181 | 1.3 ms/MB |
+
+Insert, delete and append each came out as one changed range per file. Re-wrapping and
+reordering reuse almost nothing (expected: every chunk's bytes change); the text sketch covers
+those.
+
+End to end (411 text and subtitle files, 4.0 MB, every file matched against all stored ones by
+a full scan): 15.6 ms per file, peak memory 12 MB. Rows: text sketch 11%, chunks 12%, cues 13% of
+the input size; the database file was 7.6 MB for 4 MB of text (the unique and value indexes
+double the row bytes). Text files are small, so this is accepted; see the open question on
+storage below.
+
+Decisions:
+- **Keep:** minhash 128 over 3-word shingles (`[text]`), same at Jaccard 0.85, close at 0.5,
+  excerpt at containment 0.6.
+- **Drop:** simhash. It found nothing minhash missed and missed most excerpts and appends.
+- **Keep:** chunks for text and subtitle files only, at 256 / 1024 / 4096 (`[chunk]`). They name
+  the changed byte ranges for inserts, deletes and appends. Not used on images, audio or video,
+  which are compressed and have their own fingerprints.
+- **Keep:** subtitle cue hashes (`[subtitle]`) with offset and straight-line rate fit. They give
+  the offset of a clip and a re-timed copy. Merged cues are matched by the text sketch only.
+- **Open:** each text costs about 1 KB of stored sketch plus index overhead. A binary column or
+  minhash 64 would halve it (minhash 64 had one false match in 9,504).
