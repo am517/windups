@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Runs `larry full-pass` at login and then every hour. The pass exits at once unless the device is
+  idle (low load, not on battery; see [full_pass] in larry.toml), so a busy hour costs nothing.
+  Not installed by Larry. Opt in and out with the one-liners in larry/README.md.
+  The path below is the Homebrew location on Apple silicon; on an Intel Mac use /usr/local/bin/larry.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.windups.larry.fullpass</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/larry</string>
+    <string>full-pass</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>Nice</key>
+  <integer>19</integer>
+  <key>LowPriorityIO</key>
+  <true/>
+</dict>
+</plist>

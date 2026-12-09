@@ -17,3 +17,16 @@ larry -h [-j]
 `hash` only reads unless `--store` or `--lookalike` is given; `--dry-run` never writes. Larry records in his own `larry.db` first. A look-alike match only opens a proposal (`possible_same`, `clip_of` with an offset, or `near_dup`), never a merge. Video look-alikes use a local ffmpeg when it is installed; without it they are skipped. Benchmarks: `docs/larry_benchmarks.md`.
 
 - `larry list [-j]`: read-only. Stored files with the hash kinds each has, then open proposals (`kind`, `pair`, `score`, `offset`). The proposals table has no closed state, so every stored proposal is listed as open. larry.db is opened read-only and never created or migrated. `-j` prints the same as JSON.
+
+- `larry full-pass [--force] [--reindex] [--max N] [--dry-run]`: when the device is idle (low load, not on battery), gives files that only have a partial hash a whole-file hash (read at most `[full_pass] max_mb_per_sec`, default 100), and gives index keys to files that have none. It stops at once when the device is busy and picks up next time. `--force` skips the idle check; `--reindex` rebuilds every index key (after changing `[index] excerpt_recovery`).
+
+### Run the full pass in the background (macOS, opt in)
+
+Larry never installs anything. `launchd/com.windups.larry.fullpass.plist` runs `larry full-pass` at login and every hour; it exits at once unless the device is idle. The path inside is the Homebrew one for Apple silicon (`/opt/homebrew/bin/larry`); on an Intel Mac change it to `/usr/local/bin/larry` first.
+
+```zsh
+# opt in (from the repository root)
+cp larry/launchd/com.windups.larry.fullpass.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.windups.larry.fullpass.plist
+# opt out
+launchctl bootout gui/$(id -u)/com.windups.larry.fullpass && rm ~/Library/LaunchAgents/com.windups.larry.fullpass.plist
+```

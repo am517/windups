@@ -471,6 +471,22 @@ mod tests {
     }
 
     #[test]
+    fn the_launchd_agent_runs_the_pass_at_login_and_hourly() {
+        let p = include_str!("../launchd/com.windups.larry.fullpass.plist");
+        for want in [
+            "<string>full-pass</string>",
+            "<key>RunAtLoad</key>",
+            "<integer>3600</integer>",
+        ] {
+            assert!(p.contains(want), "{want}");
+        }
+        assert!(
+            !p.contains("--force"),
+            "the agent must respect the idle check"
+        );
+    }
+
+    #[test]
     fn pacing_caps_the_read_speed() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("big.bin");
