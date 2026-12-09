@@ -1,7 +1,7 @@
 //! `charles search [--config PATH] [--dry-run] QUERY...`
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    std::process::exit(run(&args));
+    let args: Vec<String> = windups::base::diagnostics::args("charles", env!("CARGO_PKG_VERSION"));
+    windups::base::diagnostics::exit(run(&args));
 }
 
 const USAGE: &str = "usage: charles search [--config PATH] [--dry-run] QUERY...";

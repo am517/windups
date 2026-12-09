@@ -16,11 +16,14 @@
 //! - `personality`: the one-trait personality and its prompt line
 //! - `config`: the `[core]` config table and showing a config with secrets hidden
 //! - `relationships`: `[relationships]` in config (assistant, matchmaker, database, llm); lookup and isolation fallbacks
+//! - `diagnostics` + `diag_codes`: `--diagnostics[=PATH]`, a JSON Lines run report on stderr for a debugging consumer
 //! - `flags`: universal `--windup`/`-w`, `--json`/`-j` and `--dry-run`/`-n`
 //! - `help`: `-h/--help` (and `-h -j`): usage, commands, what I can and can't do
 pub mod audit;
 pub mod commands;
 pub mod config;
+pub mod diag_codes;
+pub mod diagnostics;
 pub mod events;
 pub mod flags;
 pub mod handshake;

@@ -1,5 +1,5 @@
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = windups::base::diagnostics::args("olivia", env!("CARGO_PKG_VERSION"));
     if let Some(as_json) = windups::base::help::requested(&args) {
         let commands = [
             (
@@ -28,7 +28,7 @@ fn main() {
                 )
             );
         }
-        return;
+        windups::base::diagnostics::exit(0);
     }
     let (flags, args) = windups::base::flags::Flags::take(&args);
     let mut sub = args.get(1..).unwrap_or(&[]).to_vec();
@@ -46,7 +46,7 @@ fn main() {
                 "{}",
                 olivia::cli::missing("no subcommand given; use olivia verify or olivia transcribe")
             );
-            std::process::exit(2);
+            windups::base::diagnostics::exit(2);
         }
     }
 }
@@ -56,7 +56,8 @@ fn finish(r: Result<String, String>) {
         Ok(s) => print!("{s}"),
         Err(e) => {
             eprintln!("olivia: {e}");
-            std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+            windups::base::diagnostics::exit(if e.contains("usage:") { 2 } else { 1 });
         }
     }
+    windups::base::diagnostics::exit(0);
 }

@@ -258,6 +258,12 @@ pub fn run(args: &[String]) -> Result<String, String> {
     };
     let rows = files(&c)?;
     let n = counts(&c)?;
+    windups::base::diagnostics::db(
+        &path,
+        n.schema,
+        windups::db::latest_version(),
+        upgrade && !dry_run,
+    );
     let (_, no_larry) = crate::catalog_id::report(&c);
     let mut out = if json_out {
         let mut v: serde_json::Value = serde_json::from_str(&json(&rows, &n)).unwrap_or_default();

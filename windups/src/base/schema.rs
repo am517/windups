@@ -1,6 +1,7 @@
 //! Schema versions: `PRAGMA user_version` is the number of migrations applied. Migrations run
 //! forward only, in order, one transaction each, so a failed one leaves the database as it was.
 use rusqlite::Connection;
+use std::path::Path;
 
 pub fn version(c: &Connection) -> Result<i64, String> {
     c.query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -12,6 +13,7 @@ pub fn version(c: &Connection) -> Result<i64, String> {
 pub fn migrate(c: &mut Connection, what: &str, migrations: &[&str]) -> Result<Vec<i64>, String> {
     let current = version(c)?;
     let latest = migrations.len() as i64;
+    crate::base::diagnostics::db(Path::new(c.path().unwrap_or("")), current, latest, true);
     if current > latest {
         return Err(format!(
             "{what} is version {current}, newer than this windup knows ({latest}); please update"

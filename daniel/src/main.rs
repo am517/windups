@@ -1,5 +1,5 @@
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = windups::base::diagnostics::args("daniel", env!("CARGO_PKG_VERSION"));
     if let Some(as_json) = windups::base::help::requested(&args) {
         let commands = [
             (
@@ -45,7 +45,7 @@ fn main() {
                 windups::base::help::human(daniel::PROFILE, v, usage, &commands)
             );
         }
-        return;
+        windups::base::diagnostics::exit(0);
     }
     let (flags, args) = windups::base::flags::Flags::take(&args);
     let sub = |rest: &[String]| -> Vec<String> {
@@ -67,42 +67,42 @@ fn main() {
         Some("serve") => {
             if let Err(e) = daniel::serve::run(&sub(&args[1..])) {
                 eprintln!("daniel: {e}");
-                std::process::exit(if e.starts_with("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.starts_with("usage:") { 2 } else { 1 });
             }
         }
         Some("connected") => match daniel::connected_cli::run(&sub(&args[1..])) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("daniel: {e}");
-                std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
         Some("find") => match daniel::find_cli::run(&sub(&args[1..])) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("daniel: {e}");
-                std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
         Some("record-subtitles") => match daniel::subtitles::run_record(&sub(&args[1..])) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("daniel: {e}");
-                std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
         Some("take-subtitles") => match daniel::subtitles::run(&sub(&args[1..])) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("daniel: {e}");
-                std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
         Some("status") => match daniel::status::run(&sub(&args[1..])) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("daniel: {e}");
-                std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
         Some("ingest" | "accept") => match daniel::ingest::run(&sub(&args[1..])) {
@@ -110,11 +110,11 @@ fn main() {
             Ok((s, n)) => {
                 print!("{s}");
                 eprintln!("daniel: {n} failed");
-                std::process::exit(1);
+                windups::base::diagnostics::exit(1);
             }
             Err(e) => {
                 eprintln!("daniel: {e}");
-                std::process::exit(if e.starts_with("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.starts_with("usage:") { 2 } else { 1 });
             }
         },
         _ => {
@@ -122,7 +122,8 @@ fn main() {
                 "no subcommand given; use daniel ingest, find, connected, serve, status, take-subtitles or record-subtitles\n{}\nexample: daniel find --dry-run mountain\n-h for help",
                 daniel::ingest::usage().trim_end()
             );
-            std::process::exit(2);
+            windups::base::diagnostics::exit(2);
         }
     }
+    windups::base::diagnostics::exit(0);
 }

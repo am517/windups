@@ -52,14 +52,15 @@ mod tools;
 mod universal;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = windups::base::diagnostics::args("jack", env!("CARGO_PKG_VERSION"));
     if universal::is_command(&args) {
-        std::process::exit(universal::main(&args));
+        windups::base::diagnostics::exit(universal::main(&args));
     }
-    let cli = cli::Cli::read(std::env::args_os()).unwrap_or_else(|e| e.exit());
+    let cli = cli::Cli::read(std::iter::once("jack".to_string()).chain(args.iter().cloned()))
+        .unwrap_or_else(|e| e.exit());
     if cli.help {
         print!("{}", profile::help(cli.windup));
-        return;
+        windups::base::diagnostics::exit(0);
     }
     // A dry run makes no folder and writes no config.
     if !cli.dry_run {
@@ -92,7 +93,7 @@ fn main() {
                 print!("{printed}");
             } else if s.trim().is_empty() && printed.trim().is_empty() {
                 eprintln!("jack: finished without saying what happened");
-                std::process::exit(1);
+                windups::base::diagnostics::exit(1);
             } else if printed.is_empty() {
                 print!("{s}");
             } else {
@@ -102,7 +103,7 @@ fn main() {
             let _ = std::io::Write::flush(&mut std::io::stdout());
             let _ = std::io::Write::flush(&mut std::io::stderr());
             if failed > 0 {
-                std::process::exit(1);
+                windups::base::diagnostics::exit(1);
             }
         }
         Err(e) => {
@@ -111,7 +112,8 @@ fn main() {
             } else {
                 eprintln!("jack: {e}");
             }
-            std::process::exit(2);
+            windups::base::diagnostics::exit(2);
         }
     }
+    windups::base::diagnostics::exit(0);
 }

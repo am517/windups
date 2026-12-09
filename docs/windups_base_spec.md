@@ -81,3 +81,17 @@ Tom wait; Charles obtains on demand, only with an outstanding warrant, whose sou
 
 ## 6. Base modules (today, `windups/src/base/`)
 `layout`, `install`, `schema`, `events`, `snapshot`, `records`, `sync`, `sync_records`, `sync_socket`, `audit`, `commands`, `talk`, `migrate`, `relocate`, `config`, `relationships`, `personality`, `flags`, `help`, `wire`. To add: identity/keys, recovery phrase, rustls transport, encrypted settings, backup hand-off, multi-device (later). Function-level detail (inputs, outputs, errors, tests) comes next.
+
+## `--diagnostics` (added Dec 9, pending review)
+
+Every windup binary takes a global `--diagnostics` (or `--diagnostics=PATH`), for a debugging consumer such as the coding bot. Output is strictly machine-readable JSON Lines: on stderr by default, appended to PATH when given; nothing is ever written to stdout, so `-j` results are unchanged. Code: `windups::base::diagnostics` (records) and `windups::base::diag_codes` (the one list of error codes).
+
+Every record has `"diag_schema": 1` and `"record"`:
+
+- `start`: `tool`, `version`, `git_commit` (embedded at build, `unknown` without git), `profile`, `os`, `arch`, `paths` (`config`, `data`, `db`, as resolved), `tools` (each of ffprobe, ffmpeg, exiftool, yt-dlp and fpcalc that was found, with its first version line or null; tools not found are left out), `flags` (the arguments after the diagnostics flag is removed).
+- `phase`: `{name, ms}`. The base writes `setup` and `run`; a windup may call `diagnostics::phase("name")` to split its own.
+- `db`: `{path, schema, latest, needs_upgrade}` when a database is opened (automatic through `schema::migrate`; read-only opens call `diagnostics::db`).
+- `error`: `{code, message, context}`, code one of `E_CONFIG_MISSING`, `E_DB_SCHEMA_OLD`, `E_TOOL_MISSING`, `E_USAGE`, `E_IO`, `E_NET`, `E_FAILED` (a non-zero exit with nothing more specific). Codes are never renamed or reused.
+- `end`: `{exit_code, ms, phases, errors}`.
+
+Wiring in a windup's `main.rs`: take the arguments from `windups::base::diagnostics::args(NAME, VERSION)` instead of `std::env::args()`, and leave through `windups::base::diagnostics::exit(code)` instead of `std::process::exit(code)`, including once at the end of `main`. Without the flag both are plain pass-throughs. Tests call `diagnostics::check_lines` on a binary's stderr.

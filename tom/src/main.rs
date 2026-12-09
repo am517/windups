@@ -1,5 +1,5 @@
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = windups::base::diagnostics::args("tom", env!("CARGO_PKG_VERSION"));
     if let Some(as_json) = windups::base::help::requested(&args) {
         let commands = [
             (
@@ -20,7 +20,7 @@ fn main() {
                 windups::base::help::human(tom::PROFILE, v, tom::cli::COMMAND_LINE, &commands)
             );
         }
-        return;
+        windups::base::diagnostics::exit(0);
     }
     let (flags, args) = windups::base::flags::Flags::take(&args);
     let mut sub = args.get(1..).unwrap_or(&[]).to_vec();
@@ -35,14 +35,14 @@ fn main() {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("tom: {e}");
-                std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
         Some("bench-search") => match tom::bench::run(&sub) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("tom: {e}");
-                std::process::exit(if e.contains("usage:") { 2 } else { 1 });
+                windups::base::diagnostics::exit(if e.contains("usage:") { 2 } else { 1 });
             }
         },
         _ => {
@@ -50,7 +50,8 @@ fn main() {
                 "no subcommand given; use tom bakeoff or tom bench-search\n{}\nexample: tom bakeoff --dry-run\n-h for help",
                 tom::cli::usage().trim_end()
             );
-            std::process::exit(2);
+            windups::base::diagnostics::exit(2);
         }
     }
+    windups::base::diagnostics::exit(0);
 }

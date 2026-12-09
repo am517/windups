@@ -19,7 +19,7 @@ const OWN: [(&str, &str); 5] = [
 ];
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = windups::base::diagnostics::args("walter", env!("CARGO_PKG_VERSION"));
     if let Some(as_json) = windups::base::help::requested(&args) {
         let commands: Vec<(&str, &str)> = windups::base::commands::UNIVERSAL
             .iter()
@@ -38,11 +38,11 @@ fn main() {
                 windups::base::help::human(walter::PROFILE, v, USAGE, &commands)
             );
         }
-        return;
+        windups::base::diagnostics::exit(0);
     }
     let (flags, args) = windups::base::flags::Flags::take(&args);
     if walter::universal::is_command(&args) {
-        std::process::exit(walter::universal::main(&args, flags.dry_run));
+        windups::base::diagnostics::exit(walter::universal::main(&args, flags.dry_run));
     }
     let r = match args.first().map(String::as_str) {
         Some(cmd @ ("pending" | "patrol" | "note")) => {
@@ -67,7 +67,8 @@ fn main() {
         Ok(s) => print!("{s}"),
         Err(e) => {
             eprintln!("walter: {e}");
-            std::process::exit(1);
+            windups::base::diagnostics::exit(1);
         }
     }
+    windups::base::diagnostics::exit(0);
 }

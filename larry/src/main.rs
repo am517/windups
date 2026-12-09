@@ -1,5 +1,5 @@
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = windups::base::diagnostics::args("larry", env!("CARGO_PKG_VERSION"));
     if let Some(as_json) = windups::base::help::requested(&args) {
         let commands = [
             (
@@ -31,7 +31,7 @@ fn main() {
                 windups::base::help::human(larry::PROFILE, v, larry::cli::COMMAND_LINE, &commands)
             );
         }
-        return;
+        windups::base::diagnostics::exit(0);
     }
     let (flags, args) = windups::base::flags::Flags::take(&args);
     let mut sub = args.get(1..).unwrap_or(&[]).to_vec();
@@ -47,7 +47,7 @@ fn main() {
                 Ok(r) => r,
                 Err(e) => {
                     eprintln!("larry: {e}");
-                    std::process::exit(2);
+                    windups::base::diagnostics::exit(2);
                 }
             };
             let user = windups::paths::windup_config("larry");
@@ -55,7 +55,7 @@ fn main() {
                 Ok(c) => c,
                 Err(e) => {
                     eprintln!("larry: {e}");
-                    std::process::exit(1);
+                    windups::base::diagnostics::exit(1);
                 }
             };
             let results = larry::cli::hash_all(&r, &cfg.hash);
@@ -72,7 +72,7 @@ fn main() {
                         Ok(s) => store = Some(s),
                         Err(e) => {
                             eprintln!("larry: cannot open {}: {e}", db.display());
-                            std::process::exit(1);
+                            windups::base::diagnostics::exit(1);
                         }
                     }
                 }
@@ -89,7 +89,7 @@ fn main() {
                         Ok(s) => store = Some(s),
                         Err(e) => {
                             eprintln!("larry: cannot open {}: {e}", db.display());
-                            std::process::exit(1);
+                            windups::base::diagnostics::exit(1);
                         }
                     }
                 }
@@ -113,39 +113,40 @@ fn main() {
                 }
             }
             if results.iter().any(|(_, h)| h.is_err()) {
-                std::process::exit(1);
+                windups::base::diagnostics::exit(1);
             }
         }
         Some("list") => match larry::list::run(&sub, flags.json) {
             Ok(s) => print!("{s}"),
             Err(e) => {
                 eprintln!("larry: {e}");
-                std::process::exit(2);
+                windups::base::diagnostics::exit(2);
             }
         },
         Some("full-pass") => {
             let user = windups::paths::windup_config("larry");
             match larry::Config::load(Some(&user)) {
-                Ok(cfg) => std::process::exit(larry::fullpass::main(&sub, &cfg)),
+                Ok(cfg) => windups::base::diagnostics::exit(larry::fullpass::main(&sub, &cfg)),
                 Err(e) => {
                     eprintln!("larry: {e}");
-                    std::process::exit(1);
+                    windups::base::diagnostics::exit(1);
                 }
             }
         }
         Some("sync") => {
             let user = windups::paths::windup_config("larry");
             match larry::Config::load(Some(&user)) {
-                Ok(cfg) => std::process::exit(larry::syncrun::main(&sub, &cfg)),
+                Ok(cfg) => windups::base::diagnostics::exit(larry::syncrun::main(&sub, &cfg)),
                 Err(e) => {
                     eprintln!("larry: {e}");
-                    std::process::exit(1);
+                    windups::base::diagnostics::exit(1);
                 }
             }
         }
         _ => {
             eprintln!("{}", larry::cli::missing_subcommand());
-            std::process::exit(2);
+            windups::base::diagnostics::exit(2);
         }
     }
+    windups::base::diagnostics::exit(0);
 }
