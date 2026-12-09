@@ -67,6 +67,7 @@ pub fn run(
         if (known.is_none() && !r.peer_says_rebuilt) || (all && complete) {
             remember_catalog(store, name, &id)?;
         }
+        r.resend_complete = all && complete;
     } else {
         r.rebuilt_hint = r.peer_says_rebuilt && !all;
     }
@@ -127,6 +128,12 @@ pub fn lines(r: &HashSyncReport, pending: usize, name: &str, dry_run: bool) -> S
         };
         s.push_str(&format!("   {line}\n"));
     }
+    if r.resend_complete {
+        s.push_str(&format!(
+            "   {RESEND_DONE_LINE}: {name} holds all {} file(s) again\n",
+            r.acked.len()
+        ));
+    }
     for (p, why) in &r.refused {
         s.push_str(&format!("   refused  {p}: {why}\n"));
     }
@@ -147,6 +154,9 @@ pub fn lines(r: &HashSyncReport, pending: usize, name: &str, dry_run: bool) -> S
 pub const REBUILT_LINE: &str = "catalog rebuilt: run larry sync --all";
 /// The hint when Daniel holds no Larry hashes and Larry has not seen an earlier catalog id.
 pub const NO_HASHES_LINE: &str = "no Larry hashes yet: run larry sync --all";
+
+/// Printed after a `--all` resend that the peer acknowledged in full.
+pub const RESEND_DONE_LINE: &str = "full resend finished";
 
 /// Usage line for the command.
 pub const USAGE: &str = "usage: larry sync [--all] [--dry-run]";

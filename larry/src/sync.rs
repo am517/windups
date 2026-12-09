@@ -326,6 +326,9 @@ pub struct HashSyncReport {
     /// The hint is a real rebuild (the peer's catalog id differs from the one Larry saw before),
     /// not just a peer with no Larry hashes yet.
     pub hint_rebuilt: bool,
+    /// This run was `--all`, the peer reported a catalog id, and every file was acknowledged:
+    /// the peer's catalog now holds all of Larry's hashed files again.
+    pub resend_complete: bool,
 }
 
 /// Sends `file_ids` to `target`, `batch` files at a time, after asking what it takes.

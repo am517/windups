@@ -93,5 +93,7 @@ A rebuilt Daniel catalog (media.db deleted and made again) has lost Larry's hash
 
 Larry remembers the catalog id he last synced to (his `peer_catalog` table, schema v7). He prints `   catalog rebuilt: run larry sync --all` in the `larry sync` report when the id differs from the remembered one, and `   no Larry hashes yet: run larry sync --all` when Daniel says he holds no Larry hashes but Larry has no earlier id for him. The remembered id is updated after a first sync, or after a `larry sync --all` that finished, so the hint stays until the resend is done. The opt-in background job (`full-pass --then-sync`) asks hello even when nothing is pending, so it prints the hint too.
 
+A `larry sync --all` that the peer acknowledges in full prints `   full resend finished: daniel holds all N file(s) again`; Daniel's stored hashes (path, kind, algo, value) then match Larry's exactly (tested in `daniel/tests/larry_sync.rs`). Nothing resends on its own: a plain `larry sync` and the background job only print the hint. FUTURE: Daniel asks Larry to resend without a person running it.
+
 Older peers are safe: a hello without these fields never makes Larry hint, and a sender that does not know the fields ignores them (unknown JSON keys are skipped).
 

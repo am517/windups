@@ -238,11 +238,54 @@ fn a_rebuilt_daniel_catalog_is_reported_and_all_clears_it() {
     // The hint stays until a full resend.
     let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
     assert!(r.rebuilt_hint && r.hint_rebuilt, "{r:?}");
-    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, true).unwrap();
-    assert!(!r.rebuilt_hint && r.sent == 2, "{r:?}");
-    assert_eq!(daniel_rows(&m2), 2);
+    // Nothing resends on its own: plain syncs and the background step send nothing.
     let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
-    assert!(!r.rebuilt_hint, "{r:?}");
+    assert_eq!(r.sent, 0, "{r:?}");
+    assert_eq!(daniel_rows(&m2), 0);
+    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, true).unwrap();
+    assert!(!r.rebuilt_hint && r.sent == 2 && r.resend_complete, "{r:?}");
+    let out = syncrun::lines(&r, 2, "daniel", false);
+    assert!(
+        out.contains("full resend finished: daniel holds all 2 file(s) again"),
+        "{out}"
+    );
+    assert_eq!(daniel_rows(&m2), 2);
+    // One `--all` brings Daniel's stored hashes back to exactly Larry's.
+    assert_eq!(daniel_hash_set(&m2), larry_hash_set(&mut a));
+    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
+    assert!(!r.rebuilt_hint && !r.resend_complete, "{r:?}");
+}
+
+type HashRow = (String, String, String, String);
+
+/// (path, kind, algo, value) of every hash Daniel holds from Larry, sorted.
+fn daniel_hash_set(db: &str) -> Vec<HashRow> {
+    let c = windups::db::open(Path::new(db)).unwrap();
+    let mut st = c
+        .prepare(
+            "SELECT f.path, h.kind, h.algo, h.value FROM larry_hashes h
+             JOIN larry_files f ON f.id = h.file_id ORDER BY 1, 2, 3, 4",
+        )
+        .unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// The same set from Larry's own store.
+fn larry_hash_set(s: &mut Larry) -> Vec<HashRow> {
+    let mut st = s
+        .conn()
+        .prepare(
+            "SELECT f.path, h.kind, h.algo, h.value FROM hashes h
+             JOIN files f ON f.id = h.file_id ORDER BY 1, 2, 3, 4",
+        )
+        .unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
 }
 
 #[test]
