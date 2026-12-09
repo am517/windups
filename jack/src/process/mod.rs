@@ -453,7 +453,17 @@ pub(crate) fn process(
         .prompted;
     }
     if !dry && !print {
-        match crate::handoff::hand_over(path, &meta, &found, &cfg.archive) {
+        let stored = if unresolved {
+            let own_title = found
+                .iter()
+                .find(|(src, _)| src == "embedded")
+                .and_then(|(_, m)| m.get("title"))
+                .map(String::as_str);
+            crate::stage::unidentified(&meta, path, own_title)
+        } else {
+            meta.clone()
+        };
+        match crate::handoff::hand_over(path, &stored, &found, &cfg.archive) {
             Ok(w) => {
                 let _ = writeln!(out, "    {w}");
             }

@@ -428,3 +428,18 @@ fn picks_confirm_one_work_and_picks_of_different_works_settle_nothing() {
     assert_eq!(picked(&two, &r).reason(), Some("sources_disagree"));
     assert_eq!(picked(&[], &r).reason(), Some("no_match"));
 }
+
+#[test]
+fn a_bare_word_filename_is_not_settled_on_a_longer_title_from_one_source() {
+    let none = Settings::default();
+    for found in [
+        vec![m("tmdb", "Brokeback Mountain", "2005")],
+        vec![
+            m("tmdb", "Brokeback Mountain", "2005"),
+            m("tmdb:search", "Brokeback Mountain", "2005"),
+        ],
+    ] {
+        let d = d0(&q("Mountain", None), &none, &found);
+        assert!(!sure(&d), "{d:?}");
+    }
+}
