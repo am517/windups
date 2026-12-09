@@ -30,8 +30,11 @@ pub struct FileRow {
 pub struct Counts {
     /// Rows in `files`.
     pub files: i64,
-    /// Rows in `media`.
+    /// Rows in `media` that Jack settled on (status `chosen`).
     pub media: i64,
+    /// Rows in `media` that are search hits kept for review (status `candidate`): every hit a
+    /// source returned is stored against the file it was searched for, and replaced on a resend.
+    pub candidates: i64,
     /// Files with no media row.
     pub files_without_media: i64,
 }
@@ -68,7 +71,8 @@ pub fn files(c: &Connection) -> Result<Vec<FileRow>, String> {
 pub fn counts(c: &Connection) -> Result<Counts, String> {
     Ok(Counts {
         files: count(c, "SELECT count(*) FROM files")?,
-        media: count(c, "SELECT count(*) FROM media")?,
+        media: count(c, "SELECT count(*) FROM media WHERE status <> 'candidate'")?,
+        candidates: count(c, "SELECT count(*) FROM media WHERE status = 'candidate'")?,
         files_without_media: count(c, "SELECT count(*) FROM files WHERE media_id IS NULL")?,
     })
 }
@@ -80,7 +84,7 @@ fn show<T: std::fmt::Display>(v: &Option<T>) -> String {
 
 /// Plain text, same shape as the other windups' lists:
 /// ```text
-/// files: 2; media: 3; files without media: 0
+/// files: 2; media: 3; candidates: 12; files without media: 0
 ///   path: /media/Mountain.mkv
 ///     kind: movie
 ///     title: Mountain
@@ -89,8 +93,8 @@ fn show<T: std::fmt::Display>(v: &Option<T>) -> String {
 /// ```
 pub fn human(rows: &[FileRow], n: &Counts) -> String {
     let mut out = format!(
-        "files: {}; media: {}; files without media: {}\n",
-        n.files, n.media, n.files_without_media
+        "files: {}; media: {}; candidates: {}; files without media: {}\n",
+        n.files, n.media, n.candidates, n.files_without_media
     );
     for r in rows {
         let _ = writeln!(out, "  path: {}", r.path);
@@ -122,6 +126,7 @@ pub fn json(rows: &[FileRow], n: &Counts) -> String {
         "counts": {
             "files": n.files,
             "media": n.media,
+            "candidates": n.candidates,
             "files_without_media": n.files_without_media,
         },
         "files": files,
@@ -156,9 +161,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let Some(c) = crate::find::open_read_only(Path::new(&path))? else {
         let note = format!("no media.db yet ({})", path.display());
         return Ok(if json_out {
-            serde_json::json!({"v": 1, "ok": true, "counts": {"files": 0, "media": 0, "files_without_media": 0}, "files": [], "note": note}).to_string() + "\n"
+            serde_json::json!({"v": 1, "ok": true, "counts": {"files": 0, "media": 0, "candidates": 0, "files_without_media": 0}, "files": [], "note": note}).to_string() + "\n"
         } else {
-            format!("{note}\nfiles: 0; media: 0; files without media: 0\n")
+            format!("{note}\nfiles: 0; media: 0; candidates: 0; files without media: 0\n")
         });
     };
     let rows = files(&c)?;
@@ -191,7 +196,8 @@ mod tests {
         c.execute_batch(
             "INSERT INTO media(id, kind, title, year, lifecycle) VALUES (1, 'movie', 'Mountain', 2017, 'complete');
              INSERT INTO files(path, media_id) VALUES ('/media/Mountain.mkv', 1);
-             INSERT INTO files(path) VALUES ('/media/loose.mkv');",
+             INSERT INTO files(path) VALUES ('/media/loose.mkv');
+             INSERT INTO media(kind, title, status, canonical_id) VALUES ('movie', 'Mountain Men', 'candidate', 1), ('movie', 'Mountain Three', 'candidate', 1);",
         )
         .unwrap();
         p
@@ -209,6 +215,7 @@ mod tests {
             Counts {
                 files: 2,
                 media: 1,
+                candidates: 2,
                 files_without_media: 1
             }
         );
@@ -233,7 +240,7 @@ mod tests {
         let before = std::fs::read(&p).unwrap();
         let out = run(&["--db".into(), p.display().to_string()]).unwrap();
         assert!(
-            out.starts_with("files: 2; media: 1; files without media: 1"),
+            out.starts_with("files: 2; media: 1; candidates: 2; files without media: 1"),
             "{out}"
         );
         assert_eq!(std::fs::read(&p).unwrap(), before);
