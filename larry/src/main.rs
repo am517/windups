@@ -11,6 +11,10 @@ fn main() {
                 "stored files with their hash kinds, and open proposals; read-only (list [-j])",
             ),
             (
+                "sync",
+                "send hashes to Daniel with the handshake; only new or changed files (sync [--all] [--dry-run])",
+            ),
+            (
                 "full-pass",
                 "when the device is idle, give files that only have a partial hash a whole-file hash, and index older files (full-pass [--force] [--max N] [--dry-run])",
             ),
@@ -123,6 +127,16 @@ fn main() {
             let user = windups::paths::windup_config("larry");
             match larry::Config::load(Some(&user)) {
                 Ok(cfg) => std::process::exit(larry::fullpass::main(&sub, &cfg)),
+                Err(e) => {
+                    eprintln!("larry: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some("sync") => {
+            let user = windups::paths::windup_config("larry");
+            match larry::Config::load(Some(&user)) {
+                Ok(cfg) => std::process::exit(larry::syncrun::main(&sub, &cfg)),
                 Err(e) => {
                     eprintln!("larry: {e}");
                     std::process::exit(1);

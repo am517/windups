@@ -164,3 +164,16 @@ check_every_mb = 64
 # Most files per run (0 = all) and files given index keys between idle checks.
 max_files = 0
 index_batch = 200
+
+# Sending hashes to Daniel (`larry sync`), with the handshake in docs/sync_handshake.md: the file
+# identity and exact hashes always go; other hash kinds only if Daniel lists them. Daniel's
+# socket defaults to daniel.sock in his own folder. Set target = "none" to turn sync off.
+[sync]
+target = "daniel"
+daniel_socket = ""
+socket_timeout_secs = 10
+# Most files and most bytes of records in one request; a record over max_record_bytes (Daniel's
+# frame limit, 16 MiB by default) is skipped and named.
+batch_files = 100
+batch_bytes = 1048576
+max_record_bytes = 16777216

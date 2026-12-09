@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 
 /// The command line, without the "usage:" label (help adds its own).
-pub const COMMAND_LINE: &str = "larry hash [--full] [--store] [--lookalike] [-j] [--dry-run] FILE... | larry full-pass [--force] [--reindex] [--max N] [--dry-run] | larry list [-j] | larry -h [-j]";
+pub const COMMAND_LINE: &str = "larry hash [--full] [--store] [--lookalike] [-j] [--dry-run] FILE... | larry sync [--all] [--dry-run] | larry full-pass [--force] [--reindex] [--max N] [--dry-run] | larry list [-j] | larry -h [-j]";
 
 pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}")
@@ -36,7 +36,7 @@ pub fn missing_files() -> String {
 /// When the subcommand is missing: a sentence, the usage line, one example, and how to get help.
 pub fn missing_subcommand() -> String {
     format!(
-        "no subcommand given; use larry hash, larry full-pass or larry list\n{}\nexample: larry hash --store --lookalike photo.jpg\n-h for help",
+        "no subcommand given; use larry hash, full-pass, sync or list\n{}\nexample: larry hash --store --lookalike photo.jpg\n-h for help",
         usage()
     )
 }

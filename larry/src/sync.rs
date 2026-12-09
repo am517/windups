@@ -108,6 +108,7 @@ pub fn record_json(store: &Store, file_id: i64) -> Result<String, String> {
         .collect();
     Ok(json!({
         "v": PROTOCOL,
+        "type": RECORD_TYPE,
         "file": {"path": f.path, "size": f.size, "mtime": f.mtime, "kind": f.kind},
         "hashes": hashes,
     })
@@ -146,13 +147,25 @@ pub fn trim(
     Ok((v.to_string(), dropped))
 }
 
-/// Stores a received record. Refused (Err) only when it is not JSON or has no `file.path`.
-/// Returns the stored file id.
-pub fn receive(
-    store: &mut Store,
-    record: &str,
-    idx: &crate::index::IndexCfg,
-) -> Result<i64, String> {
+/// The record `type` that marks a Larry hash record (a receiver such as Daniel that takes other
+/// record kinds on the same wire tells them apart by it).
+pub const RECORD_TYPE: &str = "larry.hashes";
+
+/// A parsed hash record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Received {
+    pub info: FileInfo,
+    pub hashes: Vec<HashRecord>,
+    /// Fields this build does not know, as received (`file.<key>`, `hashes.<n>` and top-level
+    /// keys), to be kept as given.
+    pub extras: Map<String, Value>,
+    /// The first exact hash, used to recognise a moved file.
+    pub content: Option<String>,
+}
+
+/// Reads a hash record. Refused (Err) only when it is not JSON or has no `file.path`; unknown
+/// kinds and fields are kept.
+pub fn parse(record: &str) -> Result<Received, String> {
     let v: Value = serde_json::from_str(record).map_err(|e| format!("not JSON: {e}"))?;
     let file = v.get("file").and_then(Value::as_object);
     let path = file
@@ -173,7 +186,7 @@ pub fn receive(
     };
     let mut extras = Map::new();
     for (k, val) in v.as_object().into_iter().flatten() {
-        if !["v", "file", "hashes"].contains(&k.as_str()) {
+        if !["v", "type", "file", "hashes"].contains(&k.as_str()) {
             extras.insert(k.clone(), val.clone());
         }
     }
@@ -221,13 +234,29 @@ pub fn receive(
         }
         recs.push(r);
     }
-    let rec = store.record(&info, content.as_deref(), &recs)?;
-    if !extras.is_empty() {
+    Ok(Received {
+        info,
+        hashes: recs,
+        extras,
+        content,
+    })
+}
+
+/// Stores a received record in this Larry's store. Refused (Err) only when it is not JSON or has
+/// no `file.path`. Returns the stored file id.
+pub fn receive(
+    store: &mut Store,
+    record: &str,
+    idx: &crate::index::IndexCfg,
+) -> Result<i64, String> {
+    let got = parse(record)?;
+    let rec = store.record(&got.info, got.content.as_deref(), &got.hashes)?;
+    if !got.extras.is_empty() {
         store
             .conn()
             .execute(
                 "INSERT OR IGNORE INTO sync_extras(file_id, raw, received_at) VALUES (?1, ?2, strftime('%s','now'))",
-                rusqlite::params![rec.file_id, Value::Object(extras).to_string()],
+                rusqlite::params![rec.file_id, Value::Object(got.extras).to_string()],
             )
             .map_err(|e| format!("sync_extras insert: {e}"))?;
     }
@@ -237,25 +266,77 @@ pub fn receive(
     Ok(rec.file_id)
 }
 
+/// Settings for sending hashes (`[sync]`).
+#[derive(serde::Deserialize, Debug, Clone)]
+#[serde(default)]
+pub struct SyncCfg {
+    /// Where hashes go: `daniel` (over his socket) or `none`.
+    pub target: String,
+    /// Daniel's socket; empty = `daniel.sock` in Daniel's own folder.
+    pub daniel_socket: String,
+    /// Seconds to wait for the receiver before calling it unreachable.
+    pub socket_timeout_secs: u64,
+    /// Most files in one request.
+    pub batch_files: usize,
+    /// Most bytes of records in one request (a request is one frame on the wire).
+    pub batch_bytes: usize,
+    /// A single record bigger than this is skipped and named (the receiver's frame limit).
+    pub max_record_bytes: usize,
+}
+
+impl Default for SyncCfg {
+    fn default() -> Self {
+        Self {
+            target: "daniel".into(),
+            daniel_socket: String::new(),
+            socket_timeout_secs: 10,
+            batch_files: 100,
+            batch_bytes: 1 << 20,
+            max_record_bytes: 16 << 20,
+        }
+    }
+}
+
 /// What a hash sync did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HashSyncReport {
     pub sent: usize,
+    /// Ids of the files the peer acknowledged.
+    pub acked: Vec<i64>,
     pub refused: Vec<(String, String)>,
+    /// Files whose record was over `max_record_bytes` (path, size).
+    pub too_big: Vec<(String, usize)>,
     /// Set when the peer could not be reached; the remaining files stay for the next sync.
     pub unreachable: Option<String>,
     /// The peer did not answer hello: core only was sent.
     pub older_peer: bool,
     /// Hash kinds not sent because the peer did not list them.
     pub dropped_kinds: Vec<String>,
+    /// Bytes of record JSON sent.
+    pub bytes: usize,
 }
 
-/// Sends `file_ids` to `target`, `batch` at a time, after asking what it takes.
+/// Sends `file_ids` to `target`, `batch` files at a time, after asking what it takes.
 pub fn sync_files(
     store: &Store,
     target: &mut dyn SyncTarget,
     file_ids: &[i64],
     batch: usize,
+) -> Result<HashSyncReport, String> {
+    let cfg = SyncCfg {
+        batch_files: batch,
+        ..Default::default()
+    };
+    sync_files_with(store, target, file_ids, &cfg)
+}
+
+/// Sends `file_ids` to `target` in requests of at most `batch_files` files and `batch_bytes`
+/// bytes, after asking what it takes.
+pub fn sync_files_with(
+    store: &Store,
+    target: &mut dyn SyncTarget,
+    file_ids: &[i64],
+    cfg: &SyncCfg,
 ) -> Result<HashSyncReport, String> {
     let mut r = HashSyncReport::default();
     let peer = match target.hello() {
@@ -268,17 +349,43 @@ pub fn sync_files(
     };
     r.older_peer = peer.is_none();
     let mut dropped = BTreeSet::new();
-    for ids in file_ids.chunks(batch.max(1)) {
-        let mut recs = Vec::new();
-        for id in ids {
-            let (t, d) = trim(&record_json(store, *id)?, peer.as_ref())?;
+    let mut ids = file_ids.iter().peekable();
+    while ids.peek().is_some() {
+        // (file id, path, trimmed record)
+        let mut recs: Vec<(i64, String, String)> = Vec::new();
+        let mut bytes = 0;
+        while let Some(id) = ids.peek() {
+            let (t, d) = trim(&record_json(store, **id)?, peer.as_ref())?;
+            let path = store.file_info(**id)?.path;
+            if t.len() > cfg.max_record_bytes {
+                r.too_big.push((path, t.len()));
+                ids.next();
+                continue;
+            }
+            if !recs.is_empty()
+                && (recs.len() >= cfg.batch_files.max(1) || bytes + t.len() > cfg.batch_bytes)
+            {
+                break;
+            }
             dropped.extend(d);
-            recs.push((store.file_info(*id)?.path, t));
+            bytes += t.len();
+            recs.push((**id, path, t));
+            ids.next();
         }
-        let refs: Vec<(&str, &str)> = recs.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-        for ((path, _), res) in recs.iter().zip(target.send_batch(&refs)) {
+        if recs.is_empty() {
+            continue;
+        }
+        let refs: Vec<(&str, &str)> = recs
+            .iter()
+            .map(|(_, p, t)| (p.as_str(), t.as_str()))
+            .collect();
+        for ((id, path, t), res) in recs.iter().zip(target.send_batch(&refs)) {
             match res {
-                Ok(()) => r.sent += 1,
+                Ok(()) => {
+                    r.sent += 1;
+                    r.acked.push(*id);
+                    r.bytes += t.len();
+                }
                 Err(SendError::Rejected(why)) => r.refused.push((path.clone(), why)),
                 Err(SendError::Unreachable(e)) => {
                     r.unreachable = Some(e);

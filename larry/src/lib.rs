@@ -22,6 +22,7 @@ pub mod record;
 pub mod store;
 pub mod subtitle;
 pub mod sync;
+pub mod syncrun;
 pub mod textsim;
 pub mod tlookalike;
 pub mod video;
@@ -48,6 +49,7 @@ pub struct Config {
     pub subtitle: subtitle::SubtitleCfg,
     pub index: index::IndexCfg,
     pub full_pass: fullpass::FullPassCfg,
+    pub sync: sync::SyncCfg,
 }
 
 impl Config {
