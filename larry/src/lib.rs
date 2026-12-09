@@ -5,6 +5,7 @@ pub mod align;
 pub mod alookalike;
 pub mod audio;
 pub mod audiomatch;
+pub mod chunks;
 pub mod cli;
 pub mod fingerprint;
 pub mod hash;
