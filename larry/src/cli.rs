@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 
 /// The command line, without the "usage:" label (help adds its own).
-pub const COMMAND_LINE: &str = "larry hash [--full] [--store] [--lookalike] [-j] [--dry-run] FILE... | larry sync [--all] [--dry-run] | larry full-pass [--force] [--reindex] [--max N] [--dry-run] | larry list [-j] | larry -h [-j]";
+pub const COMMAND_LINE: &str = "larry hash [--full] [--store] [--lookalike] [-j] [--dry-run] FILE... | larry sync [--all] [--dry-run] | larry full-pass [--force] [--reindex] [--max N] [--then-sync] [--dry-run] | larry list [-j] | larry -h [-j]";
 
 pub fn usage() -> String {
     format!("usage: {COMMAND_LINE}")

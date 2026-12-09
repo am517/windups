@@ -155,6 +155,32 @@ pub fn main(args: &[String], cfg: &crate::Config) -> i32 {
     }
 }
 
+/// `larry full-pass --then-sync`: the background job's sync step. Does what `larry sync` does,
+/// but quietly when there is nothing to send or Daniel is not reachable, and always returns 0.
+pub fn then_sync(cfg: &crate::Config) {
+    let s = &cfg.sync;
+    let name = s.target.trim().to_ascii_lowercase();
+    if name != "daniel" {
+        return;
+    }
+    let db = cfg.store.path();
+    let Ok(mut store) = Store::open(&db, cfg.store.busy_timeout_secs) else {
+        return;
+    };
+    let Ok(n) = pending(&mut store, &name, false) else {
+        return;
+    };
+    if n.is_empty() {
+        return;
+    }
+    let mut target = socket_target(s);
+    if let Ok(r) = run(&mut store, &mut target, &name, s, false)
+        && r.unreachable.is_none()
+    {
+        print!("{}", lines(&r, n.len(), &name, false));
+    }
+}
+
 /// A socket target for Daniel from `[sync]`.
 pub fn socket_target(s: &SyncCfg) -> windups::base::sync_socket::SocketTarget {
     let path = if s.daniel_socket.trim().is_empty() {

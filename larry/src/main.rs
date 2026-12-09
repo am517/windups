@@ -16,7 +16,7 @@ fn main() {
             ),
             (
                 "full-pass",
-                "when the device is idle, give files that only have a partial hash a whole-file hash, and index older files (full-pass [--force] [--max N] [--dry-run])",
+                "when the device is idle, give files that only have a partial hash a whole-file hash, and index older files (full-pass [--force] [--reindex] [--max N] [--then-sync] [--dry-run])",
             ),
         ];
         let v = env!("CARGO_PKG_VERSION");

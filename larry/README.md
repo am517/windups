@@ -20,11 +20,11 @@ larry -h [-j]
 
 - `larry sync [--all] [--dry-run]`: sends the hashes Larry holds to Daniel over his socket (`daniel serve`), after asking what Daniel takes (`docs/sync_handshake.md`). Only files that are new or changed since Daniel last acknowledged them are sent; `--all` sends everything again (harmless, Daniel replaces by path). If Daniel is not running, nothing is lost and the next run sends it. Settings are in `[sync]` (set `target = "none"` to turn it off). Nothing leaves the device but this local socket.
 
-- `larry full-pass [--force] [--reindex] [--max N] [--dry-run]`: when the device is idle (low load, not on battery), gives files that only have a partial hash a whole-file hash (read at most `[full_pass] max_mb_per_sec`, default 100), and gives index keys to files that have none. It stops at once when the device is busy and picks up next time. `--force` skips the idle check; `--reindex` rebuilds every index key (after changing `[index] excerpt_recovery`).
+- `larry full-pass [--force] [--reindex] [--max N] [--then-sync] [--dry-run]`: when the device is idle (low load, not on battery), gives files that only have a partial hash a whole-file hash (read at most `[full_pass] max_mb_per_sec`, default 100), and gives index keys to files that have none. It stops at once when the device is busy and picks up next time. `--force` skips the idle check; `--reindex` rebuilds every index key (after changing `[index] excerpt_recovery`). `--then-sync` then runs `larry sync` if the pass finished while the device was still idle.
 
-### Run the full pass in the background (macOS, opt in)
+### Run the full pass and the sync in the background (macOS, opt in)
 
-Larry never installs anything. `launchd/com.windups.larry.fullpass.plist` runs `larry full-pass` at login and every hour; it exits at once unless the device is idle. The path inside is the Homebrew one for Apple silicon (`/opt/homebrew/bin/larry`); on an Intel Mac change it to `/usr/local/bin/larry` first.
+Larry never installs anything. `launchd/com.windups.larry.fullpass.plist` runs `larry full-pass --then-sync` at login and every hour: the full pass, then `larry sync` to Daniel. Both are skipped when the device is busy, and the sync is also skipped quietly (exit 0, no output) when nothing is new or Daniel is not running. The path inside is the Homebrew one for Apple silicon (`/opt/homebrew/bin/larry`); on an Intel Mac change it to `/usr/local/bin/larry` first.
 
 ```zsh
 # opt in (from the repository root)

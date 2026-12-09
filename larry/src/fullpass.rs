@@ -309,12 +309,14 @@ pub fn lines(r: &FullPassReport, dry_run: bool) -> String {
 
 /// The `larry full-pass [--force] [--reindex] [--max N] [--dry-run]` command.
 pub fn main(args: &[String], cfg: &crate::Config) -> i32 {
-    let (mut force, mut dry_run, mut max, mut reindex) = (false, false, None, false);
+    let (mut force, mut dry_run, mut max, mut reindex, mut then_sync) =
+        (false, false, None, false, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--force" => force = true,
             "--reindex" => reindex = true,
+            "--then-sync" => then_sync = true,
             "--dry-run" | "-n" => dry_run = true,
             "--max" => match it.next().and_then(|n| n.parse::<usize>().ok()) {
                 Some(n) => max = Some(n),
@@ -356,6 +358,12 @@ pub fn main(args: &[String], cfg: &crate::Config) -> i32 {
     match run(&mut store, &pass, &cfg.index, force, dry_run) {
         Ok(r) => {
             print!("{}", lines(&r, dry_run));
+            // The background job syncs only when the pass finished and the device is still idle:
+            // a pass that stopped because the device got busy leaves the sync for the next run.
+            if then_sync && !dry_run && r.stopped.is_none() && !busy_now(&pass, force) {
+                drop(store);
+                crate::syncrun::then_sync(cfg);
+            }
             0
         }
         Err(e) => {
@@ -365,8 +373,14 @@ pub fn main(args: &[String], cfg: &crate::Config) -> i32 {
     }
 }
 
+/// Whether the device is busy now (false when idle checks are off or `force` is given).
+fn busy_now(pass: &FullPassCfg, force: bool) -> bool {
+    pass.idle_only && !force && idle::busy(&pass.idle).is_some()
+}
+
 /// Usage line for the command.
-pub const USAGE: &str = "usage: larry full-pass [--force] [--reindex] [--max N] [--dry-run]";
+pub const USAGE: &str =
+    "usage: larry full-pass [--force] [--reindex] [--max N] [--then-sync] [--dry-run]";
 
 #[cfg(test)]
 mod tests {
@@ -475,6 +489,7 @@ mod tests {
         let p = include_str!("../launchd/com.windups.larry.fullpass.plist");
         for want in [
             "<string>full-pass</string>",
+            "<string>--then-sync</string>",
             "<key>RunAtLoad</key>",
             "<integer>3600</integer>",
         ] {
