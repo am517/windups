@@ -109,6 +109,61 @@ pub fn diff(old: &[Chunk], new: &[Chunk]) -> ChunkDiff {
     }
 }
 
+/// Largest changed range read back to narrow a diff (bytes). Bigger ranges stay as chunk ranges.
+const REFINE_MAX: u64 = 1 << 20;
+
+fn read_range(path: &Path, start: u64, len: u64) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    if len > REFINE_MAX {
+        return None;
+    }
+    let mut f = std::fs::File::open(path).ok()?;
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = vec![0u8; len as usize];
+    f.read_exact(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// Narrows a chunk diff to the bytes that really differ. A chunk is at least `min_bytes` long,
+/// so a file shorter than a chunk or two is one chunk and any edit marks all of it changed (an
+/// appended line reported the whole old text as dropped). Where the diff has as many added as
+/// removed ranges, each pair is read back and its common start and common end are counted as
+/// unchanged. A file that cannot be read leaves the diff as it was.
+pub fn refine(d: &mut ChunkDiff, old: &Path, new: &Path) {
+    if d.added.len() != d.removed.len() {
+        return;
+    }
+    let (mut added, mut removed) = (Vec::new(), Vec::new());
+    let mut kept = d.kept_bytes;
+    for (&(ns, nl), &(os, ol)) in d.added.iter().zip(&d.removed) {
+        let (Some(n), Some(o)) = (read_range(new, ns, nl), read_range(old, os, ol)) else {
+            added.push((ns, nl));
+            removed.push((os, ol));
+            continue;
+        };
+        let prefix = n.iter().zip(&o).take_while(|(a, b)| a == b).count();
+        let suffix = n[prefix..]
+            .iter()
+            .rev()
+            .zip(o[prefix..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        kept += (prefix + suffix) as u64;
+        let (nrest, orest) = (nl - (prefix + suffix) as u64, ol - (prefix + suffix) as u64);
+        if nrest > 0 {
+            added.push((ns + prefix as u64, nrest));
+        }
+        if orest > 0 {
+            removed.push((os + prefix as u64, orest));
+        }
+    }
+    *d = ChunkDiff {
+        added,
+        removed,
+        kept_bytes: kept,
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +209,39 @@ mod tests {
         let d = diff(&a, &a);
         assert!(d.added.is_empty() && d.removed.is_empty());
         assert_eq!(d.kept_bytes, t.len() as u64);
+    }
+
+    fn refined(old: &str, new: &str) -> ChunkDiff {
+        let d = tempfile::tempdir().unwrap();
+        let (po, pn) = (d.path().join("t1.txt"), d.path().join("t2.txt"));
+        std::fs::write(&po, old).unwrap();
+        std::fs::write(&pn, new).unwrap();
+        let cfg = ChunkCfg::default();
+        let mut diff = diff(
+            &chunk_file(&po, &cfg).unwrap(),
+            &chunk_file(&pn, &cfg).unwrap(),
+        );
+        refine(&mut diff, &po, &pn);
+        diff
+    }
+
+    #[test]
+    fn appending_one_line_to_a_small_file_keeps_the_old_bytes_and_adds_only_the_tail() {
+        let old = text(80, 3);
+        let line = "\nan extra last line";
+        let d = refined(&old, &format!("{old}{line}"));
+        assert_eq!(d.kept_bytes, old.len() as u64, "{d:?}");
+        assert_eq!(d.added, vec![(old.len() as u64, line.len() as u64)]);
+        assert!(d.removed.is_empty(), "{d:?}");
+    }
+
+    #[test]
+    fn a_change_in_the_middle_of_a_small_file_is_narrowed_to_the_changed_bytes() {
+        let old = text(80, 4);
+        let new = format!("{}XYZ{}", &old[..100], &old[103..]);
+        let d = refined(&old, &new);
+        assert_eq!(d.added, vec![(100, 3)], "{d:?}");
+        assert_eq!(d.removed, vec![(100, 3)], "{d:?}");
+        assert_eq!(d.kept_bytes, old.len() as u64 - 3);
     }
 }

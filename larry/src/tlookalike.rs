@@ -238,8 +238,11 @@ pub fn record_text(
         let Some((text, cues)) = compare(&print, &other, cfg) else {
             continue;
         };
-        let changes = (!print.chunks.is_empty() && !other.chunks.is_empty())
-            .then(|| chunks::diff(&other.chunks, &print.chunks));
+        let changes = (!print.chunks.is_empty() && !other.chunks.is_empty()).then(|| {
+            let mut d = chunks::diff(&other.chunks, &print.chunks);
+            chunks::refine(&mut d, Path::new(&p), path);
+            d
+        });
         let m = TextLookalike {
             file_id: id,
             path: p,
@@ -417,6 +420,26 @@ mod tests {
                 format!("{}\n{} --> {}\n{l}\n\n", i + 1, ts(t), ts(t + 2000))
             })
             .collect()
+    }
+
+    #[test]
+    fn a_text_with_one_line_appended_reports_the_old_bytes_unchanged_and_only_the_tail_new() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = TextCfgs::default();
+        let mut s = Store::open(&d.path().join("larry.db"), 5).unwrap();
+        let old = words(3, 70);
+        let (a, b) = (d.path().join("t1.txt"), d.path().join("t2.txt"));
+        std::fs::write(&a, &old).unwrap();
+        std::fs::write(&b, format!("{old}\nan extra last line")).unwrap();
+        record_text(&mut s, &a, None, &cfg).unwrap();
+        let (_, _, m) = record_text(&mut s, &b, None, &cfg).unwrap();
+        let e = evidence(&m[0]);
+        let n = old.len();
+        assert!(
+            e.contains(&format!("{n} bytes unchanged; new bytes {n}-{}", n + 19)),
+            "{e}"
+        );
+        assert!(!e.contains("dropped old bytes"), "{e}");
     }
 
     #[test]
