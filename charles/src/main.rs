@@ -11,6 +11,30 @@ fn missing(sentence: &str) -> String {
     format!("{sentence}\n{USAGE}\nexample: charles search --dry-run mountain\n-h for help")
 }
 
+/// The words after `search`: `--config PATH` and `--dry-run` may come before, between or after
+/// the query words (a quoted query is one word); `--` ends the flags. Returns the config path and
+/// the query words joined by single spaces.
+fn parse_search(tail: &[String]) -> Result<(Option<std::path::PathBuf>, String), String> {
+    let mut config = None;
+    let mut words = Vec::new();
+    let mut it = tail.iter();
+    let mut flags_done = false;
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            _ if flags_done => words.push(a.clone()),
+            "--" => flags_done = true,
+            "--config" => match it.next() {
+                Some(v) => config = Some(std::path::PathBuf::from(v)),
+                None => return Err("--config needs a path".into()),
+            },
+            "--dry-run" | "-n" => {}
+            f if f.starts_with('-') && f.len() > 1 => return Err(format!("unknown flag {f}")),
+            w => words.push(w.to_string()),
+        }
+    }
+    Ok((config, words.join(" ")))
+}
+
 fn run(args: &[String]) -> i32 {
     if let Some(as_json) = windups::base::help::requested(args) {
         let commands = [(
@@ -50,34 +74,13 @@ fn run(args: &[String]) -> i32 {
         eprintln!("{}", missing(sentence));
         return 2;
     }
-    let mut config = None;
-    let mut words = Vec::new();
-    let mut i = 1;
-    let tail = &rest[1..];
-    while i <= tail.len() {
-        if i == tail.len() {
-            break;
+    let (config, query) = match parse_search(&rest[1..]) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("{e}");
+            return 2;
         }
-        match tail[i].as_str() {
-            "--config" => {
-                if let Some(v) = tail.get(i + 1) {
-                    config = Some(std::path::PathBuf::from(v));
-                    i += 1;
-                } else {
-                    eprintln!("--config needs a path");
-                    return 2;
-                }
-            }
-            "--dry-run" | "-n" => {}
-            a if a.starts_with('-') => {
-                eprintln!("unknown flag {a}");
-                return 2;
-            }
-            a => words.push(a.to_string()),
-        }
-        i += 1;
-    }
-    let query = words.join(" ");
+    };
     if query.trim().is_empty() {
         eprintln!("{}", missing("no search query given"));
         return 2;
@@ -129,5 +132,40 @@ mod tests {
             "{e}"
         );
         assert!(e.ends_with("-h for help"));
+    }
+
+    fn words(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn flags_before_between_and_after_the_query_all_parse() {
+        for args in [
+            &["--dry-run", "big", "buck", "bunny"][..],
+            &["big", "buck", "bunny", "--dry-run"],
+            &["big", "--dry-run", "buck", "bunny"],
+            &["--dry-run", "big buck bunny"],
+            &["big buck bunny", "--dry-run"],
+            &["big buck bunny"],
+            &["-n", "--", "big", "buck", "bunny"],
+        ] {
+            let (c, q) = parse_search(&words(args)).unwrap();
+            assert_eq!((c, q.as_str()), (None, "big buck bunny"), "{args:?}");
+        }
+        let (c, q) =
+            parse_search(&words(&["--config", "c.toml", "mountain", "--dry-run"])).unwrap();
+        assert_eq!(
+            (c.unwrap().to_str(), q.as_str()),
+            (Some("c.toml"), "mountain")
+        );
+        let (c, q) = parse_search(&words(&["mountain", "--config", "c.toml"])).unwrap();
+        assert_eq!((c.is_some(), q.as_str()), (true, "mountain"));
+    }
+
+    #[test]
+    fn an_unknown_flag_or_a_missing_config_path_is_an_error_and_no_words_is_empty() {
+        assert!(parse_search(&words(&["--nope", "x"])).is_err());
+        assert!(parse_search(&words(&["x", "--config"])).is_err());
+        assert_eq!(parse_search(&words(&["--dry-run"])).unwrap().1, "");
     }
 }
