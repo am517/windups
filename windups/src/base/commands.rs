@@ -159,23 +159,21 @@ pub struct Hooks<'a> {
     pub off_device: &'a dyn OffDevice,
 }
 
-fn snapshot_age(c: &Connection) -> Result<String, String> {
-    Ok(match snapshot::latest(c)? {
-        Some((at, p)) => format!("{} ({p})", events::fmt_utc(at)),
-        None => "never".into(),
-    })
+fn snapshot_age(c: &Connection, name: &str) -> Result<String, String> {
+    Ok(snapshot::describe(snapshot::latest(c)?, name))
 }
 
 pub fn dispatch(w: &mut dyn Windup, cmd: Command, hooks: &Hooks) -> Result<Reply, String> {
     let ran = line(&cmd);
     let text = match cmd {
         Command::Status => {
+            let name = w.name().to_string();
             let c = w.conn();
             let v = schema::version(c)?;
             let n: i64 = c
                 .query_row("SELECT count(*) FROM events", [], |r| r.get(0))
                 .map_err(|e| e.to_string())?;
-            let snap = snapshot_age(c)?;
+            let snap = snapshot_age(c, &name)?;
             let mut t = format!("schema v{v}; {n} recent event(s); last snapshot: {snap}\n");
             t += &w.status()?;
             t

@@ -178,6 +178,18 @@ fn prune(c: &Connection, keep: usize) -> Result<Vec<PathBuf>, String> {
     Ok(gone)
 }
 
+/// How `status` words the newest snapshot. A snapshot is a checked copy of the windup's own
+/// database, made only by `<name> backup`; nothing makes one on its own yet, so "never" is what a
+/// new setup shows until someone runs it. The wording says so.
+pub fn describe(latest: Option<(i64, String)>, name: &str) -> String {
+    match latest {
+        Some((at, p)) => format!("{} ({p})", super::events::fmt_utc(at)),
+        None => format!(
+            "never (a snapshot is a checked copy of my database; `{name} backup` makes one)"
+        ),
+    }
+}
+
 /// The newest good snapshot: (when, path).
 pub fn latest(c: &Connection) -> Result<Option<(i64, String)>, String> {
     c.query_row(
@@ -191,6 +203,16 @@ pub fn latest(c: &Connection) -> Result<Option<(i64, String)>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_fresh_setup_explains_that_never_is_expected() {
+        let s = describe(None, "jack");
+        assert!(
+            s.starts_with("never (") && s.contains("`jack backup`"),
+            "{s}"
+        );
+        assert!(describe(Some((0, "/b/x.db".into())), "jack").contains("/b/x.db"));
+    }
+
     use super::*;
     use crate::base::events;
     use std::cell::RefCell;

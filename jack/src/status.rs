@@ -88,10 +88,7 @@ pub fn run(config_arg: Option<&std::path::Path>, json: bool) -> Result<String, S
     let n: i64 = c
         .query_row("SELECT count(*) FROM events", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
-    let snap = match windups::base::snapshot::latest(c)? {
-        Some((at, p)) => format!("{} ({p})", windups::base::events::fmt_utc(at)),
-        None => "never".into(),
-    };
+    let snap = windups::base::snapshot::describe(windups::base::snapshot::latest(c)?, "jack");
     let (all, left) = archive.counts()?;
     let target = crate::sync::status_target(&cfg.archive, &cfg.store, &cfg.relationships);
     let refusals = archive.refusals()?;
