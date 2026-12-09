@@ -43,6 +43,16 @@ pub struct VideoCfg {
     pub coverage_close: f64,
     /// Duration ratio (shorter / longer) at or above which a full match is "same", else "clip".
     pub same_duration_ratio: f64,
+    /// Also align the left-right mirror of each new video's frames with the stored videos.
+    pub mirror: bool,
+    /// A video whose sampled frames all stay within this many bits (of 64, every algorithm) of
+    /// the first frame is a still picture: handled as audio with cover art (still.rs).
+    pub still_max_distance: u32,
+    /// Sampled frames needed before a video can count as a still picture.
+    pub still_min_frames: usize,
+    /// Image settings for hashing a still picture once, copied from `[image]` at load.
+    #[serde(skip)]
+    pub image: crate::image::ImageCfg,
     /// The look-alike index settings, copied from `[index]` when the config loads.
     #[serde(skip)]
     pub index: crate::index::IndexCfg,
@@ -67,6 +77,10 @@ impl Default for VideoCfg {
             coverage_match: 0.8,
             coverage_close: 0.4,
             same_duration_ratio: 0.9,
+            mirror: true,
+            still_max_distance: 4,
+            still_min_frames: 3,
+            image: Default::default(),
             index: Default::default(),
         }
     }
@@ -77,6 +91,15 @@ impl Default for VideoCfg {
 pub struct FrameHashes {
     pub time_ms: i64,
     pub hashes: Vec<PerceptualHash>,
+    /// Hashes of the frame's left-right mirror (empty unless `[video] mirror`). Not stored.
+    pub mirrored: Vec<PerceptualHash>,
+}
+
+/// What sampling one video gives: frame hashes, and the first frame kept as a small picture
+/// (`frame_size` square), so a still picture can be hashed once as an image.
+pub struct Sampled {
+    pub frames: Vec<FrameHashes>,
+    pub first: Option<image::RgbImage>,
 }
 
 /// Why a video could not be sampled.
@@ -120,6 +143,11 @@ pub fn find_ffmpeg(cfg: &VideoCfg) -> Option<PathBuf> {
 /// Samples frames at `sample_fps` and hashes each one. Streams frames; only the small hashes
 /// are kept.
 pub fn sample(path: &Path, cfg: &VideoCfg) -> Result<Vec<FrameHashes>, VideoSkip> {
+    sample_with_first(path, cfg).map(|s| s.frames)
+}
+
+/// Like `sample`, and also keeps the first frame (a few KB) for the still-picture check.
+pub fn sample_with_first(path: &Path, cfg: &VideoCfg) -> Result<Sampled, VideoSkip> {
     let ffmpeg = find_ffmpeg(cfg).ok_or(VideoSkip::NoFfmpeg)?;
     let size = cfg.frame_size.max(8);
     let fps = if cfg.sample_fps > 0.0 {
@@ -154,6 +182,7 @@ pub fn sample(path: &Path, cfg: &VideoCfg) -> Result<Vec<FrameHashes>, VideoSkip
         ..Default::default()
     };
     let mut frames = Vec::new();
+    let mut first = None;
     let mut idx: i64 = 0;
     loop {
         let mut filled = 0;
@@ -169,11 +198,20 @@ pub fn sample(path: &Path, cfg: &VideoCfg) -> Result<Vec<FrameHashes>, VideoSkip
         }
         let img = image::RgbImage::from_raw(size, size, buf.clone())
             .ok_or_else(|| VideoSkip::Failed("bad frame size".into()))?;
-        let hashes = hashes_of_image(&image::DynamicImage::ImageRgb8(img), &icfg)
-            .map_err(VideoSkip::Failed)?;
+        let img = image::DynamicImage::ImageRgb8(img);
+        let hashes = hashes_of_image(&img, &icfg).map_err(VideoSkip::Failed)?;
+        let mirrored = if cfg.mirror {
+            crate::mirror::hashes(&img, &icfg).map_err(VideoSkip::Failed)?
+        } else {
+            Vec::new()
+        };
+        if first.is_none() {
+            first = Some(img.into_rgb8());
+        }
         frames.push(FrameHashes {
             time_ms: (idx as f64 * 1000.0 / fps).round() as i64,
             hashes,
+            mirrored,
         });
         idx += 1;
     }
@@ -186,5 +224,5 @@ pub fn sample(path: &Path, cfg: &VideoCfg) -> Result<Vec<FrameHashes>, VideoSkip
         let last = err.lines().last().unwrap_or("unknown error").to_string();
         return Err(VideoSkip::Failed(last));
     }
-    Ok(frames)
+    Ok(Sampled { frames, first })
 }

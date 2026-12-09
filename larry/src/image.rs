@@ -30,6 +30,8 @@ pub struct ImageCfg {
     pub max_distance: u32,
     /// Per-algorithm thresholds (`[image.distance]`).
     pub distance: crate::lookalike::DistanceCfg,
+    /// Also compare the left-right mirror of each new image with the stored images (mirror.rs).
+    pub mirror: bool,
     /// The look-alike index settings, copied from `[index]` when the config loads.
     #[serde(skip)]
     pub index: crate::index::IndexCfg,
@@ -43,6 +45,7 @@ impl Default for ImageCfg {
             hash_size: 8,
             max_distance: 10,
             distance: crate::lookalike::DistanceCfg::default(),
+            mirror: true,
             index: Default::default(),
         }
     }

@@ -54,6 +54,19 @@ pub fn sequences(frames: &[FrameHashes]) -> Sequences {
     m
 }
 
+/// The same, from each frame's mirrored hashes (mirror.rs).
+pub fn mirrored_sequences(frames: &[FrameHashes]) -> Sequences {
+    let mut m = Sequences::new();
+    for f in frames {
+        for h in &f.mirrored {
+            m.entry(h.algo.as_str().to_string())
+                .or_default()
+                .push((f.time_ms, h.value.clone()));
+        }
+    }
+    m
+}
+
 /// Bits differing between the frames at `qi` and `ci`, per shared algorithm.
 fn frame_distances(q: &Sequences, c: &Sequences, qi: usize, ci: usize) -> Vec<(String, u32)> {
     let mut out = Vec::new();

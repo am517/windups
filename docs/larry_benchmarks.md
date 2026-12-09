@@ -40,7 +40,8 @@ Findings:
   0 FP here, but 24 bits of 64 is loose and the negative set is small (66 pairs), so the default
   is the middle pair **dhash 20, phash 24**: core 108/108, crop 25% 4/12, letterbox 5/12.
 - Heavy crops (50%) and mirrors are not found by any whole-image hash. Mirrors need a mirrored
-  hash pass; heavy crops need local features. Both are later work.
+  hash pass (below); heavy crops need local features (not planned: crop-resistant hashing is
+  out of scope).
 - Tile grids (crop-resistant idea) did worse than plain dhash on crops here (small tiles lose
   structure, and matching any tile to any tile raises noise). **Dropped.**
 
@@ -49,6 +50,38 @@ Decisions:
   (`[image.distance]`).
 - **Keep available, off by default:** ahash (good on moderate crops, poor on letterbox).
 - **Dropped:** blockhash (weakest on core copies and greyscale); tile grids.
+
+### Mirrored-hash pass
+
+When a file is recorded, Larry also hashes its left-right mirror and compares that with the
+stored hashes (no extra storage: the mirror of a mirrored copy hashes like the original).
+Fixtures: 12 procedural bases (1024x768) and 7 variants each: resized 50%, JPEG, brightened, and
+mirrored, mirrored + resized, mirrored + JPEG, mirrored + brightened (96 images). Release build,
+decode, hash, index lookup and store included
+(`cargo test -p larry --release mirror_pass_benchmark -- --ignored --nocapture`):
+
+| `[image] mirror` | ms/image | Unmirrored copies found | Mirrored copies found | False matches |
+|---|---|---|---|---|
+| false | 16.4 | 25/36 | 0/48 | 0 |
+| true | 27.0 | 25/36 | 37/48 | 0 |
+
+The misses in both rows are the brightened copies (+40 levels here, stronger than the +30% in
+the main set), mirrored or not: the mirror pass finds every mirrored copy that the plain pass
+would find unmirrored. Cost: about 10 ms (65%) more per image, mostly the second decode-free
+hash, and no storage. **Kept, on by default**; `[image] mirror = false` turns it off on slow
+devices. Video frames get the same pass (`[video] mirror`): each 64x64 sampled frame is also
+hashed mirrored and aligned a second time only against the shortlisted videos; next to the
+ffmpeg decode this is small (not timed separately). A left-right flipped 24 s test video is
+found and marked mirrored (`vlookalike` tests).
+
+### Still-picture videos
+
+A video whose sampled frames are all within `[video] still_max_distance` (default 4) bits of the
+first frame, for every algorithm, over at least `still_min_frames` (default 3) frames, is a
+still picture with audio. Its picture is hashed once with the `[image]` settings and matched
+against stored images (a song upload finds its cover art); its audio is matched by the audio
+fingerprint pass as for any video; no frame sequence or frame clip offset is stored. Tested on an
+8 s looped picture with a tone (`vlookalike` and `still` tests).
 
 ## Video (card 3)
 

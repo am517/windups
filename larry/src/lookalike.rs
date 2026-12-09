@@ -47,9 +47,11 @@ pub struct Match {
     pub distances: BTreeMap<String, u32>,
     /// 1 = all shared hashes identical, 0 = at the threshold.
     pub score: f64,
+    /// Found by comparing the left-right mirror of the new image.
+    pub mirrored: bool,
 }
 
-fn to_records(hs: &[PerceptualHash]) -> Vec<HashRecord> {
+pub(crate) fn to_records(hs: &[PerceptualHash]) -> Vec<HashRecord> {
     hs.iter()
         .map(|h| {
             let mut r = HashRecord::whole(HashKind::Perceptual, h.algo.as_str(), &h.value);
@@ -73,24 +75,26 @@ pub fn record_image(
     dist: &DistanceCfg,
     dry_run: bool,
 ) -> Result<ImageOutcome, String> {
-    let hs = image::hashes_of_file(path, cfg)?;
+    let img = image::decode(path)?;
+    let hs = image::hashes_of_image(&img, cfg)?;
     if dry_run {
         return Ok((None, hs, Vec::new()));
     }
+    let mirrored = if cfg.mirror {
+        crate::mirror::hashes(&img, cfg)?
+    } else {
+        Vec::new()
+    };
+    drop(img);
     let mut recs = Vec::new();
     if let Some(h) = exact {
         recs.push(HashRecord::whole(HashKind::of_blake3(h), "blake3", h));
     }
     recs.extend(to_records(&hs));
     let rec = store.record_file(path, "image", exact, &recs)?;
-    let matches = find_matches(store, rec.file_id, &hs, cfg, dist)?;
+    let matches = matches_with_mirror(store, rec.file_id, &hs, &mirrored, cfg, dist)?;
     for m in &matches {
-        let evidence = m
-            .distances
-            .iter()
-            .map(|(a, d)| format!("{a} {d} bits"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let evidence = evidence_of(m);
         propose::propose(
             store.conn(),
             &Proposal {
@@ -107,13 +111,62 @@ pub fn record_image(
     Ok((Some(rec.file_id), hs, matches))
 }
 
-/// Stored images whose perceptual hashes are all within their thresholds of `hs`.
+/// Plain evidence text: bits differing per algorithm, marked when found through the mirror.
+pub fn evidence_of(m: &Match) -> String {
+    let d = m
+        .distances
+        .iter()
+        .map(|(a, d)| format!("{a} {d} bits"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if m.mirrored {
+        crate::mirror::evidence(&d)
+    } else {
+        d
+    }
+}
+
+/// Matches of `hs`, then of the mirrored hashes for files not already matched.
+pub fn matches_with_mirror(
+    store: &mut Store,
+    file_id: i64,
+    hs: &[PerceptualHash],
+    mirrored: &[PerceptualHash],
+    cfg: &ImageCfg,
+    dist: &DistanceCfg,
+) -> Result<Vec<Match>, String> {
+    let mut matches = find_matches(store, file_id, hs, cfg, dist)?;
+    if !mirrored.is_empty() && mirrored != hs {
+        for mut m in lookup(store, file_id, mirrored, cfg, dist, false)? {
+            if matches.iter().all(|x| x.file_id != m.file_id) {
+                m.mirrored = true;
+                matches.push(m);
+            }
+        }
+    }
+    Ok(matches)
+}
+
+/// Stored images whose perceptual hashes are all within their thresholds of `hs`. Also writes
+/// `hs` as the file's index keys.
 pub fn find_matches(
     store: &mut Store,
     file_id: i64,
     hs: &[PerceptualHash],
     cfg: &ImageCfg,
     dist: &DistanceCfg,
+) -> Result<Vec<Match>, String> {
+    lookup(store, file_id, hs, cfg, dist, true)
+}
+
+/// `find_matches`; with `write_keys` false the index is only read.
+fn lookup(
+    store: &mut Store,
+    file_id: i64,
+    hs: &[PerceptualHash],
+    cfg: &ImageCfg,
+    dist: &DistanceCfg,
+    write_keys: bool,
 ) -> Result<Vec<Match>, String> {
     let params = image::params(cfg);
     // Shortlist from the index (files sharing a piece of any hash), then compare in full.
@@ -129,7 +182,11 @@ pub fn find_matches(
             ))
         })
         .collect();
-    let ids = index::shortlist(store.conn(), &cfg.index, file_id, &spaces)?;
+    let ids = if write_keys {
+        index::shortlist(store.conn(), &cfg.index, file_id, &spaces)?
+    } else {
+        index::shortlist_read(store.conn(), &cfg.index, file_id, &spaces)?
+    };
     if ids.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Vec::new());
     }
@@ -168,6 +225,7 @@ pub fn find_matches(
                 path,
                 distances,
                 score,
+                mirrored: false,
             });
         }
     }
@@ -259,12 +317,7 @@ pub fn run(
                     let _ = writeln!(out, "   no similar image stored");
                 }
                 for m in &matches {
-                    let ev = m
-                        .distances
-                        .iter()
-                        .map(|(a, d)| format!("{a} {d} bits"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
+                    let ev = evidence_of(m);
                     let _ = writeln!(
                         out,
                         "   possible_same: {} (score {:.2}; {ev}); a proposal only, nothing merged",
@@ -289,6 +342,39 @@ mod tests {
         let p = d.join(name);
         img.save(&p).unwrap();
         p
+    }
+
+    #[test]
+    fn a_mirrored_copy_is_found_only_with_the_mirror_pass_on() {
+        let d = tempfile::tempdir().unwrap();
+        let a = save(d.path(), "a.png", picture(1, 640, 480));
+        let flipped = ::image::imageops::flip_horizontal(&picture(1, 640, 480));
+        let b = save(d.path(), "b.png", flipped);
+        for mirror in [false, true] {
+            let mut s = Store::open(&d.path().join(format!("m{mirror}.db")), 5).unwrap();
+            let cfg = ImageCfg {
+                mirror,
+                ..Default::default()
+            };
+            record_image(&mut s, &a, None, &cfg, &cfg.distance, false).unwrap();
+            let (_, _, m) = record_image(&mut s, &b, None, &cfg, &cfg.distance, false).unwrap();
+            assert_eq!(m.len(), usize::from(mirror), "mirror={mirror}: {m:?}");
+            assert!(m.iter().all(|m| m.mirrored));
+            // The mirrored lookup must not replace b's own index keys: a later plain copy of b
+            // still finds b.
+            if mirror {
+                let c = save(
+                    d.path(),
+                    "c.png",
+                    ::image::imageops::flip_horizontal(&picture(1, 320, 240)),
+                );
+                let (_, _, m) = record_image(&mut s, &c, None, &cfg, &cfg.distance, false).unwrap();
+                assert!(
+                    m.iter().any(|m| m.path.ends_with("b.png") && !m.mirrored),
+                    "{m:?}"
+                );
+            }
+        }
     }
 
     #[test]

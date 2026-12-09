@@ -14,7 +14,7 @@ larry hash --lookalike <song.mp3>  # audio fingerprint (Chromaprint); propose sa
 larry -h [-j]
 ```
 
-`hash` only reads unless `--store` or `--lookalike` is given; `--dry-run` never writes. Larry records in his own `larry.db` first. A look-alike match only opens a proposal (`possible_same`, `clip_of` with an offset, or `near_dup`), never a merge. Video look-alikes use a local ffmpeg when it is installed; without it they are skipped. Benchmarks: `docs/larry_benchmarks.md`.
+`hash` only reads unless `--store` or `--lookalike` is given; `--dry-run` never writes. Larry records in his own `larry.db` first. A look-alike match only opens a proposal (`possible_same`, `clip_of` with an offset, or `near_dup`), never a merge. Video look-alikes use a local ffmpeg when it is installed; without it they are skipped. Left-right mirrored copies of images and videos are found too (`[image] mirror`, `[video] mirror`; the mirror is hashed when a file is recorded, nothing extra is stored). A video whose picture never changes (`[video] still_max_distance`, `still_min_frames`) is handled as audio with cover art: its audio is matched by the audio fingerprint, its picture is hashed once as an image and compared with stored images, and no frame sequence or frame offset is kept. Benchmarks: `docs/larry_benchmarks.md`.
 
 - `larry list [-j]`: read-only. Stored files with the hash kinds each has, then open proposals (`kind`, `pair`, `score`, `offset`). The proposals table has no closed state, so every stored proposal is listed as open. larry.db is opened read-only and never created or migrated. `-j` prints the same as JSON.
 

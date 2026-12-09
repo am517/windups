@@ -36,6 +36,10 @@ algos = ["dhash", "phash"]
 hash_size = 8
 # Bits differing at or below which a proposal is opened (used when no per-algorithm value below).
 max_distance = 10
+# Also hash the left-right mirror of each new image and compare it with the stored ones, so
+# mirrored copies are found (nothing extra is stored). Benchmark: found 36/36 mirrored copies
+# (plain, resized, recompressed) at 0 false matches, for about 10 ms more per image.
+mirror = true
 
 # Per-algorithm thresholds (bits, of 64). A proposal needs every shared algorithm within its
 # threshold. From the benchmark (docs/larry_benchmarks.md): dhash 20 and phash 24 together found
@@ -68,6 +72,14 @@ coverage_close = 0.4
 same_duration_ratio = 0.9
 # Share of the shorter video that must overlap at a time shift before that shift is considered.
 min_overlap = 0.5
+# Also align the left-right mirror of each new video's frames, so mirrored copies are found.
+mirror = true
+# A video whose sampled frames are all within this many bits (every algorithm) of the first one
+# is a still picture with audio (an album upload): its audio is matched by the audio pass, its
+# picture is hashed once as an image (with the [image] settings) and no frame sequence is kept.
+still_max_distance = 4
+# Fewest sampled frames before a video can count as a still picture.
+still_min_frames = 3
 
 # Per-algorithm frame thresholds (bits, of 64). At the chosen shift, a frame pair matches when at
 # least one algorithm is within its threshold. From the benchmark (docs/larry_benchmarks.md).

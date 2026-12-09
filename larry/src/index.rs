@@ -348,6 +348,30 @@ pub fn shortlist(
     Ok(Some(ids))
 }
 
+/// Like `shortlist`, but only reads: the file's own keys are left as they are. Used for the
+/// mirrored lookup (mirror.rs), whose keys must not replace the file's real ones.
+pub fn shortlist_read(
+    c: &Connection,
+    cfg: &IndexCfg,
+    file_id: i64,
+    spaces: &[Space],
+) -> Result<Option<Vec<i64>>, String> {
+    if !cfg.enabled {
+        return Ok(None);
+    }
+    let mut ids = Vec::new();
+    for (space, keys, min_votes) in spaces {
+        ids.extend(
+            candidates(c, space, keys, file_id, *min_votes)?
+                .into_iter()
+                .map(|(id, _)| id),
+        );
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(Some(ids))
+}
+
 /// SQL condition limiting `h.file_id` to a shortlist (empty = no limit). Ids are integers.
 pub fn file_filter(ids: Option<&[i64]>) -> String {
     ids.map_or_else(String::new, |ids| {

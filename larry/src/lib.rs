@@ -17,8 +17,10 @@ pub mod kinds;
 pub mod list;
 pub mod lookalike;
 pub mod media;
+pub mod mirror;
 pub mod propose;
 pub mod record;
+pub mod still;
 pub mod store;
 pub mod subtitle;
 pub mod sync;
@@ -82,6 +84,7 @@ impl Config {
         let mut c: Self = t.try_into().map_err(|e| format!("larry config: {e}"))?;
         c.image.index = c.index.clone();
         c.video.index = c.index.clone();
+        c.video.image = c.image.clone();
         c.audio.index = c.index.clone();
         Ok(c)
     }

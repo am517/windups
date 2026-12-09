@@ -3,7 +3,7 @@ Larry is the hashing windup. Drafted Nov 26, 2026 from existing sources only; up
 
 ## 1. Purpose
 - Name: Larry · Personality: Exacting (NAMES.md)
-- Function: fingerprints files: an exact BLAKE3 hash (partial first, full later) to re-find renamed or moved files, and a look-alike fingerprint that only proposes possible duplicates (PROFILE.toml).
+- Function: fingerprints files: an exact BLAKE3 hash (partial first, full later) to re-find renamed or moved files, and a look-alike fingerprint that only proposes possible duplicates (PROFILE.toml). Look-alikes include left-right mirrored copies; a still-picture video is matched by its audio and by its picture as one image.
 - **He is a full hashing windup, a peer of Tom (the vector windup)** (direction, Nov 27): his own folder, `larry.db`, the plain-word commands.
 - Today he is a library Daniel calls (`larry::describe`) when storing an entry (larry/README.md; WINDUPS.md round 6).
 

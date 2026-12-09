@@ -30,6 +30,8 @@ pub struct VideoMatch {
     pub path: String,
     pub alignment: Alignment,
     pub score: f64,
+    /// Found by aligning the left-right mirror of the new video's frames.
+    pub mirrored: bool,
 }
 
 /// Reads every stored video sequence with these settings, except `skip`.
@@ -115,6 +117,38 @@ fn stored_offset(query_id: i64, cand_id: i64, q_in_c: i64) -> i64 {
 /// What recording one video produced: file id, sampled frames, matches.
 pub type VideoOutcome = (i64, usize, Vec<VideoMatch>);
 
+/// What recording one video found: a moving picture (aligned with stored videos), or a still
+/// picture handled as audio with cover art (still.rs).
+pub enum Recorded {
+    Moving(VideoOutcome),
+    Still {
+        frames: usize,
+        matches: Vec<crate::lookalike::Match>,
+    },
+}
+
+/// Samples `path`; a still picture is recorded as audio with cover art, anything else as a
+/// frame sequence aligned with the stored videos.
+pub fn record(
+    store: &mut Store,
+    path: &Path,
+    exact: Option<&str>,
+    cfg: &VideoCfg,
+) -> Result<Recorded, video::VideoSkip> {
+    let s = video::sample_with_first(path, cfg)?;
+    if crate::still::is_still(&s.frames, cfg)
+        && let Some(first) = s.first
+    {
+        let (_, matches) = crate::still::record(store, path, exact, first, cfg)
+            .map_err(video::VideoSkip::Failed)?;
+        return Ok(Recorded::Still {
+            frames: s.frames.len(),
+            matches,
+        });
+    }
+    record_frames(store, path, exact, s.frames, cfg).map(Recorded::Moving)
+}
+
 /// Samples `path`, records its frame sequence and proposes stored videos that align with it.
 pub fn record_video(
     store: &mut Store,
@@ -123,6 +157,35 @@ pub fn record_video(
     cfg: &VideoCfg,
 ) -> Result<VideoOutcome, video::VideoSkip> {
     let frames = video::sample(path, cfg)?;
+    record_frames(store, path, exact, frames, cfg)
+}
+
+/// Index spaces of a frame sequence: plain hashes, or the mirrored ones.
+fn frame_space(
+    frames: &[video::FrameHashes],
+    cfg: &VideoCfg,
+    mirrored: bool,
+) -> crate::index::Space {
+    (
+        format!("video/{}", params(cfg)),
+        crate::index::frame_keys(
+            frames
+                .iter()
+                .flat_map(|f| if mirrored { &f.mirrored } else { &f.hashes })
+                .map(|h| (h.algo.as_str(), h.value.as_str())),
+            cfg.index.video_bands,
+        ),
+        cfg.index.video_min_votes,
+    )
+}
+
+fn record_frames(
+    store: &mut Store,
+    path: &Path,
+    exact: Option<&str>,
+    frames: Vec<video::FrameHashes>,
+    cfg: &VideoCfg,
+) -> Result<VideoOutcome, video::VideoSkip> {
     let mut recs = Vec::new();
     if let Some(h) = exact {
         recs.push(HashRecord::whole(HashKind::of_blake3(h), "blake3", h));
@@ -131,36 +194,64 @@ pub fn record_video(
     let rec = store
         .record_file(path, "video", exact, &recs)
         .map_err(video::VideoSkip::Failed)?;
-    let q = align::sequences(&frames);
-    let ids = crate::index::shortlist(
-        store.conn(),
-        &cfg.index,
-        rec.file_id,
-        &[(
-            format!("video/{}", params(cfg)),
-            crate::index::frame_keys(
-                frames
-                    .iter()
-                    .flat_map(|f| &f.hashes)
-                    .map(|h| (h.algo.as_str(), h.value.as_str())),
-                cfg.index.video_bands,
-            ),
-            cfg.index.video_min_votes,
-        )],
-    )
-    .map_err(video::VideoSkip::Failed)?;
-    let others = match ids.as_deref() {
-        Some([]) => Vec::new(),
-        ids => stored_sequences(store, &params(cfg), Some(rec.file_id), ids)
-            .map_err(video::VideoSkip::Failed)?,
-    };
-    let mut matches = Vec::new();
-    for (id, p, c) in others {
-        let Some(al) = align::align(&q, &c, cfg) else {
+    let mut matches: Vec<VideoMatch> = Vec::new();
+    let has_mirror = frames.iter().any(|f| !f.mirrored.is_empty());
+    for mirrored in [false, true] {
+        if mirrored && !has_mirror {
             continue;
+        }
+        let q = if mirrored {
+            align::mirrored_sequences(&frames)
+        } else {
+            align::sequences(&frames)
         };
+        let space = [frame_space(&frames, cfg, mirrored)];
+        let ids = if mirrored {
+            crate::index::shortlist_read(store.conn(), &cfg.index, rec.file_id, &space)
+        } else {
+            crate::index::shortlist(store.conn(), &cfg.index, rec.file_id, &space)
+        }
+        .map_err(video::VideoSkip::Failed)?;
+        let others = match ids.as_deref() {
+            Some([]) => Vec::new(),
+            ids => stored_sequences(store, &params(cfg), Some(rec.file_id), ids)
+                .map_err(video::VideoSkip::Failed)?,
+        };
+        for (id, p, c) in others {
+            if matches.iter().any(|m| m.file_id == id) {
+                continue;
+            }
+            let Some(al) = align::align(&q, &c, cfg) else {
+                continue;
+            };
+            propose_match(store, rec.file_id, id, &al, mirrored)?;
+            matches.push(VideoMatch {
+                file_id: id,
+                path: p,
+                score: score(&al),
+                alignment: al,
+                mirrored,
+            });
+        }
+    }
+    Ok((rec.file_id, frames.len(), matches))
+}
+
+fn propose_match(
+    store: &mut Store,
+    query: i64,
+    id: i64,
+    al: &Alignment,
+    mirrored: bool,
+) -> Result<(), video::VideoSkip> {
+    {
         let evidence = format!(
-            "frames matched {} (recorded video {:.0}%, stored video {:.0}%); stored offset_ms = time in a where b starts",
+            "{}frames matched {} (recorded video {:.0}%, stored video {:.0}%); stored offset_ms = time in a where b starts",
+            if mirrored {
+                "mirrored (left-right); "
+            } else {
+                ""
+            },
             al.matched,
             al.query_coverage * 100.0,
             al.candidate_coverage * 100.0
@@ -168,24 +259,18 @@ pub fn record_video(
         propose::propose(
             store.conn(),
             &Proposal {
-                a_file: rec.file_id,
+                a_file: query,
                 b_file: id,
                 relation: al.relation.into(),
-                score: score(&al),
-                offset_ms: Some(stored_offset(rec.file_id, id, al.offset_ms)),
+                score: score(al),
+                offset_ms: Some(stored_offset(query, id, al.offset_ms)),
                 length_ms: None,
                 evidence,
             },
         )
         .map_err(video::VideoSkip::Failed)?;
-        matches.push(VideoMatch {
-            file_id: id,
-            path: p,
-            score: score(&al),
-            alignment: al,
-        });
     }
-    Ok((rec.file_id, frames.len(), matches))
+    Ok(())
 }
 
 /// Video look-alike sequences for each video in `results`, recorded and aligned with the stored
@@ -226,8 +311,24 @@ pub fn run(
             continue;
         }
         let s = store.as_mut().expect("checked");
-        match record_video(s, path, exact, cfg) {
-            Ok((_, n, matches)) => {
+        match record(s, path, exact, cfg) {
+            Ok(Recorded::Still { frames, matches }) => {
+                out.push_str(&format!(
+                    "video look-alike  {p}: {frames} frames sampled; still picture: handled as audio with cover art (picture hashed once, no frame sequence)\n"
+                ));
+                if matches.is_empty() {
+                    out.push_str("   no similar image stored\n");
+                }
+                for m in &matches {
+                    out.push_str(&format!(
+                        "   possible_same: {} (score {:.2}; {}); a proposal only, nothing merged\n",
+                        m.path,
+                        m.score,
+                        crate::lookalike::evidence_of(m)
+                    ));
+                }
+            }
+            Ok(Recorded::Moving((_, n, matches))) => {
                 out.push_str(&format!("video look-alike  {p}: {n} frames sampled\n"));
                 if matches.is_empty() {
                     out.push_str("   no similar video stored\n");
@@ -235,13 +336,14 @@ pub fn run(
                 for m in &matches {
                     let a = &m.alignment;
                     out.push_str(&format!(
-                        "   {}: {} (score {:.2}; offset {:+} ms = other_time - this_time; this {:.0}%, other {:.0}%); a proposal only, nothing merged\n",
+                        "   {}: {} (score {:.2}; offset {:+} ms = other_time - this_time; this {:.0}%, other {:.0}%{}); a proposal only, nothing merged\n",
                         a.relation,
                         m.path,
                         m.score,
                         a.offset_ms,
                         a.query_coverage * 100.0,
-                        a.candidate_coverage * 100.0
+                        a.candidate_coverage * 100.0,
+                        if m.mirrored { "; mirrored" } else { "" }
                     ));
                 }
             }
@@ -391,6 +493,90 @@ mod tests {
             assert!(a < b);
             assert!((off - 8000).abs() <= 1000, "{a} {b} {off}");
         }
+    }
+
+    #[test]
+    fn a_mirrored_video_is_found_and_marked_mirrored() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let Some(base) = make_base(d.path(), "a.mp4") else {
+            return;
+        };
+        let flipped = derive(&base, "a_flip.mp4", &["-vf", "hflip"]);
+        let mut s = Store::open(&d.path().join("larry.db"), 5).unwrap();
+        let cfg = VideoCfg::default();
+        record_video(&mut s, &base, None, &cfg).unwrap();
+        let (_, _, m) = record_video(&mut s, &flipped, None, &cfg).unwrap();
+        assert_eq!(m.len(), 1, "{m:?}");
+        assert!(m[0].mirrored);
+    }
+
+    #[test]
+    fn a_still_picture_video_is_recorded_once_as_an_image() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let cover = d.path().join("cover.png");
+        crate::image::tests::picture(4, 320, 320)
+            .save(&cover)
+            .unwrap();
+        let song = d.path().join("song.mp4");
+        let ok = Command::new("ffmpeg")
+            .args([
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-loop",
+                "1",
+                "-i",
+            ])
+            .arg(&cover)
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=8",
+                "-t",
+                "8",
+            ])
+            .args([
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-shortest",
+            ])
+            .arg(&song)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return;
+        }
+        let mut s = Store::open(&d.path().join("larry.db"), 5).unwrap();
+        let cfg = VideoCfg::default();
+        let icfg = &cfg.image;
+        crate::lookalike::record_image(&mut s, &cover, None, icfg, &icfg.distance, false).unwrap();
+        match record(&mut s, &song, None, &cfg).unwrap() {
+            Recorded::Still { frames, matches } => {
+                assert!(frames >= 3, "{frames}");
+                assert_eq!(matches.len(), 1, "{matches:?}");
+            }
+            Recorded::Moving(_) => panic!("a still picture was treated as moving video"),
+        }
+        let timed: i64 = s
+            .conn()
+            .query_row("SELECT count(*) FROM hashes WHERE start_ms >= 0", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(timed, 0);
     }
 
     #[test]
