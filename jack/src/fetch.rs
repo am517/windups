@@ -122,12 +122,42 @@ pub(crate) fn fetch_from(
             }
         }
     }
+    // A TVmaze id is trusted on its own too: fetch it first and hand its IMDb and TheTVDB ids on.
+    if let Some(id) = q.tvmaze.clone() {
+        match tvmaze.lookup_all(&q) {
+            Ok((Some(meta), _)) => {
+                let _ = writeln!(out, "    tvmaze: {id} (cross-checking the other sources)");
+                if q.imdb.is_none() {
+                    q.imdb = meta.get("imdb_id").cloned();
+                }
+                if q.thetvdb.is_none() {
+                    q.thetvdb = meta.get("thetvdb_series_id").cloned();
+                }
+                if q.year.is_none() {
+                    q.year = meta.get("year").cloned();
+                }
+                found.push(("tvmaze".into(), meta));
+            }
+            Ok((None, _)) => {
+                let _ = writeln!(
+                    out,
+                    "    warning: tvmaze: no show for the id; still checking the other sources"
+                );
+            }
+            Err(error) => {
+                let _ = writeln!(out, "    warning: tvmaze: {error}");
+            }
+        }
+    }
     let names: Vec<String> = cfg
         .providers
         .order
         .iter()
         .filter(|name| only.is_none_or(|o| o.iter().any(|s| s == *name)))
-        .filter(|name| !(name.as_str() == "wikidata" && found.iter().any(|(f, _)| f == "wikidata")))
+        .filter(|name| {
+            !(matches!(name.as_str(), "wikidata" | "tvmaze")
+                && found.iter().any(|(f, _)| f == *name))
+        })
         .cloned()
         .collect();
     for name in &names {
@@ -424,5 +454,41 @@ mod tests {
                 .iter()
                 .any(|u| u.contains("&i=tt0133093"))
         );
+    }
+
+    #[test]
+    fn a_tvmaze_id_is_fetched_first_and_its_imdb_id_handed_to_the_others() {
+        let h = FakeHttp::new(vec![
+            (
+                "/shows/82",
+                json!({"id":82,"name":"Saiki K","premiered":"2016-07-04","externals":{"imdb":"tt5","thetvdb":305074}}),
+            ),
+            (
+                "i=tt5",
+                json!({"Title":"Saiki K","Year":"2016","imdbID":"tt5","imdbRating":"8.0","Type":"series"}),
+            ),
+        ]);
+        let q = Query {
+            title: "whatever the filename said".into(),
+            tvmaze: Some("82".into()),
+            kind: Some("tv".into()),
+            ..Default::default()
+        };
+        let mut out = String::new();
+        let (_, found) =
+            fetch_from(&q, &cfg(&["omdb", "tvmaze"]), &h, &mut out, &[], None).unwrap();
+        assert!(out.contains("tvmaze: 82"), "{out}");
+        assert!(
+            found
+                .iter()
+                .any(|(s, m)| s == "tvmaze" && m.get("imdb_id").is_some_and(|v| v == "tt5"))
+        );
+        let calls = h.calls.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(
+            calls.iter().filter(|u| u.contains("/shows/82")).count(),
+            1,
+            "{calls:?}"
+        );
+        assert!(calls.iter().any(|u| u.contains("i=tt5")), "{calls:?}");
     }
 }

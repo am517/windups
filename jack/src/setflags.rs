@@ -27,6 +27,8 @@ pub(crate) fn save_flags(cli: &Cli) -> Result<String, String> {
         ("--x", cli.x.is_some()),
         ("--wikidata", cli.wikidata.is_some()),
         ("--wikipedia", cli.wikipedia.is_some()),
+        ("--tvmaze", cli.tvmaze.is_some()),
+        ("--itunes", cli.itunes.is_some()),
         ("--name", cli.name.is_some()),
         ("--year", cli.year.is_some()),
     ] {

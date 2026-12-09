@@ -68,6 +68,8 @@ pub struct Settings {
     pub x: Option<String>,
     pub wikidata: Option<String>,
     pub wikipedia: Option<String>,
+    pub tvmaze: Option<String>,
+    pub itunes: Option<String>,
     /// Title override (narrows the filename guess; used as the search query).
     pub name: Option<String>,
     /// Year override (search filter).
@@ -86,6 +88,8 @@ impl Settings {
             &self.thetvdb,
             &self.wikidata,
             &self.wikipedia,
+            &self.tvmaze,
+            &self.itunes,
             &self.youtube,
             &self.x,
         ]
@@ -107,6 +111,8 @@ impl Settings {
             x: self.x.or(l.x),
             wikidata: self.wikidata.or(l.wikidata),
             wikipedia: self.wikipedia.or(l.wikipedia),
+            tvmaze: self.tvmaze.or(l.tvmaze),
+            itunes: self.itunes.or(l.itunes),
             name: self.name.or(l.name),
             year: self.year.or(l.year),
             kind: self.kind.or(l.kind),

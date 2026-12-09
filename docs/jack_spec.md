@@ -24,7 +24,7 @@ Jack is the metadata windup.
  - Saved in jack.db and synced with Daniel
  - Must be agreed upon by all sources
  - Flags such as `--name` and `--year` only filter the results but do not determine facts on their own.
- - An id flag (`--tmdb`, `--thetvdb`/`--tvdb`, `--imdb`, `--wikidata`, `--wikipedia`) anchors identity; Jack still looks the work up on the other sources to fill in ids and facts.
+ - An id flag (`--tmdb`, `--thetvdb`/`--tvdb`, `--imdb`, `--wikidata`, `--wikipedia`, `--tvmaze`, `--itunes`) anchors identity; Jack still looks the work up on the other sources to fill in ids and facts.
  - Id kinds: when a source keeps movies and TV under separate lookups (TMDB `/movie` and `/tv`; TheTVDB `/movies` and `/series`), the source lists them in its definition (`Provider::id_kinds`). Jack tries a user-supplied id under each kind before treating it as a failure. The order is: a forced `--type` alone; otherwise the hinted kind first (a season or episode means TV); otherwise the source's own order (TheTVDB: series, then movies; TMDB: movie, then TV). He moves on only on a 404. When every kind is a 404, he reports it clearly (`id_not_found`) and does not fall back to a title search on any source.
  - `--year` from the user: a found record more than `[matching] user_year_tolerance` years away (default 1; 0 = exact) is a different work, and the file stays unresolved (`year_mismatch`). Search lists are only candidates; a wrong year there is dropped, not counted as dissent.
  - Decided (Nov 27): the `--year` tolerance is ±1 (`user_year_tolerance = 1`). The id-kind order is: a forced `--type` alone, then the hinted kind, then the source's own order (TheTVDB series then movies; TMDB movie then TV). When the same number is a record of more than one kind and the first is the wrong work, the answer is `--type movie` or `--type tv`.
@@ -105,6 +105,7 @@ Global flags and commands are in [windups_base_spec.md](windups_base_spec.md); t
 |---|---|
 | `--tmdb`, `--thetvdb` (`--tvdb`), `--imdb`, `--youtube`, `--omdb` ID\|URL | Trusted ids; every source flag takes a link or an id |
 | `--wikidata`, `--wikipedia` ID\|URL | Trusted ids |
+| `--tvmaze`, `--itunes` ID\|URL | Trusted ids (added Dec 8, pending review). A TVmaze id is fetched first and its IMDb and TheTVDB ids are handed to the other sources; an iTunes id (digits, or an apple.com link ending in `id123`) is looked up by the iTunes Lookup API. Per file, so `--set` does not save them |
 | `--x` ID\|URL | X (twitter) post: media downloaded from X is identified by its post id. Mostly social media, but keep it. Accepts a bare status id or any `x.com`/`twitter.com/<user or i>/status/<id>` link |
 | `--name`, `--year`, `--type tv\|movie\|auto`, `--tv`, `--movie` | Search filters |
 | `--pick "N ..."` | Candidate picks by list number, at most one per source; no prompt (see §3) |

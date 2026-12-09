@@ -17,6 +17,12 @@ pub(crate) fn run(cli: &Cli, http: &dyn Http) -> Result<(String, String, usize),
     if let Some(value) = &cli.wikipedia {
         source_id::require_wikipedia(value)?;
     }
+    if let Some(value) = &cli.tvmaze {
+        source_id::require_tvmaze(value)?;
+    }
+    if let Some(value) = &cli.itunes {
+        source_id::require_itunes(value)?;
+    }
     let key_failures = rejected_keys(cli);
     if let (Some(t), Some(f)) = (
         &cli.kind,

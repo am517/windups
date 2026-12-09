@@ -313,15 +313,25 @@ pub(crate) fn process(
         &s.thetvdb,
         &s.wikidata,
         &s.wikipedia,
+        &s.tvmaze,
+        &s.itunes,
         &s.youtube,
         &s.x,
     ]
     .iter()
     .any(|v| v.as_ref().is_some_and(|v| !v.is_empty()))
         || guessed.as_ref().is_some_and(|q| {
-            [&q.imdb, &q.tmdb, &q.thetvdb, &q.wikidata, &q.wikipedia]
-                .iter()
-                .any(|v| v.as_ref().is_some_and(|v| !v.is_empty()))
+            [
+                &q.imdb,
+                &q.tmdb,
+                &q.thetvdb,
+                &q.wikidata,
+                &q.wikipedia,
+                &q.tvmaze,
+                &q.itunes,
+            ]
+            .iter()
+            .any(|v| v.as_ref().is_some_and(|v| !v.is_empty()))
         });
     let user_named = s.name.is_some() && s.year.is_some();
     let ev = crate::facts::evidence(&meta, &own, id_flag || by_site_id, user_named);
@@ -605,6 +615,8 @@ pub(crate) fn ids(s: &Settings) -> String {
         ("youtube", &s.youtube),
         ("wikidata", &s.wikidata),
         ("wikipedia", &s.wikipedia),
+        ("tvmaze", &s.tvmaze),
+        ("itunes", &s.itunes),
         ("x", &s.x),
         ("name", &s.name),
         ("year", &s.year),

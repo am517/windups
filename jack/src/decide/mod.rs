@@ -352,11 +352,15 @@ pub fn decide_by(q: &Query, s: &Settings, found: &[(String, Meta)], r: &Rules) -
         || set(&q.thetvdb)
         || set(&q.wikidata)
         || set(&q.wikipedia)
+        || set(&q.tvmaze)
+        || set(&q.itunes)
         || set(&s.imdb)
         || set(&s.tmdb)
         || set(&s.thetvdb)
         || set(&s.wikidata)
         || set(&s.wikipedia)
+        || set(&s.tvmaze)
+        || set(&s.itunes)
         || set(&s.youtube)
         || set(&s.x);
     let scored = |m: &Meta| {

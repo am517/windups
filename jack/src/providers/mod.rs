@@ -180,6 +180,7 @@ impl Query {
             return k == "tv";
         }
         self.season.is_some()
+            || self.tvmaze.is_some()
             || self.tmdb.as_deref().is_some_and(|t| t.contains("/tv/"))
             || self
                 .thetvdb

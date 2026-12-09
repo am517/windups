@@ -64,6 +64,13 @@ pub(crate) struct Cli {
     /// Wikipedia article title or URL. Trusted alone.
     #[arg(long)]
     pub(crate) wikipedia: Option<String>,
+    /// TVmaze show id or URL (digits, or a tvmaze.com/shows/ link). Trusted alone; the other
+    /// sources are then asked about the same show.
+    #[arg(long)]
+    pub(crate) tvmaze: Option<String>,
+    /// iTunes (Apple) id or URL (digits, or an apple.com link with id123). Trusted alone.
+    #[arg(long)]
+    pub(crate) itunes: Option<String>,
     /// Title to search for (overrides the filename guess)
     #[arg(long)]
     pub(crate) name: Option<String>,
@@ -141,6 +148,8 @@ impl From<&Cli> for Settings {
             x: c.x.clone(),
             wikidata: c.wikidata.clone(),
             wikipedia: c.wikipedia.clone(),
+            tvmaze: c.tvmaze.clone(),
+            itunes: c.itunes.clone(),
             name: c.name.clone(),
             year: c.year.clone(),
             kind: c

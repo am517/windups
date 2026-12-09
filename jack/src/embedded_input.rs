@@ -130,6 +130,13 @@ pub fn flags_win(query: &mut Query, flags: &Settings) {
     if let Some(value) = flags.wikipedia.as_ref().filter(|v| !v.is_empty()) {
         query.wikipedia = source_id::wikipedia(value).or_else(|| Some(value.clone()));
     }
+    if let Some(value) = flags.tvmaze.as_ref().filter(|v| !v.is_empty()) {
+        query.tvmaze = source_id::tvmaze(value).or_else(|| Some(value.clone()));
+        query.kind.get_or_insert_with(|| "tv".into());
+    }
+    if let Some(value) = flags.itunes.as_ref().filter(|v| !v.is_empty()) {
+        query.itunes = source_id::itunes(value).or_else(|| Some(value.clone()));
+    }
 }
 
 fn fill_from_text(heard: &mut Heard, value: &str) {
