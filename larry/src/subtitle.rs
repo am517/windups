@@ -22,6 +22,9 @@ pub struct SubtitleCfg {
     pub enabled: bool,
     /// Cues with fewer words than this are not hashed (too common: "yes", "okay").
     pub min_words: usize,
+    /// When fewer than this share of a file's cues have `min_words` words (a file of short lines),
+    /// every cue is hashed instead, so the file can still be aligned and given an offset.
+    pub short_cue_share: f64,
     /// Time difference (ms) within which matching cues count as agreeing with the offset.
     pub offset_tolerance_ms: i64,
     /// Share of cues matched for "same" or "clip".
@@ -39,6 +42,7 @@ impl Default for SubtitleCfg {
         Self {
             enabled: true,
             min_words: 3,
+            short_cue_share: 0.5,
             offset_tolerance_ms: 1000,
             coverage_match: 0.8,
             coverage_close: 0.3,
@@ -171,12 +175,22 @@ pub fn read_cues(path: &Path) -> Result<Vec<Cue>, String> {
 /// One hashed cue: start time and the hash of its normalised words.
 pub type CueHash = (i64, u64);
 
-/// Hashes cues with at least `min_words` words.
+/// Hashes cues with at least `min_words` words. A file where fewer than `short_cue_share` of the
+/// cues are that long (single words and short lines) has every cue hashed.
 pub fn cue_hashes(cues: &[Cue], cfg: &SubtitleCfg) -> Vec<CueHash> {
+    let long = cues
+        .iter()
+        .filter(|c| words(&c.text).len() >= cfg.min_words)
+        .count();
+    let min_words = if (long as f64) < cfg.short_cue_share * cues.len() as f64 {
+        1
+    } else {
+        cfg.min_words
+    };
     cues.iter()
         .filter_map(|c| {
             let w = words(&c.text);
-            (w.len() >= cfg.min_words).then(|| (c.start_ms, stable_hash(w.join(" ").as_bytes())))
+            (w.len() >= min_words).then(|| (c.start_ms, stable_hash(w.join(" ").as_bytes())))
         })
         .collect()
 }

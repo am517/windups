@@ -127,8 +127,11 @@ max_bytes = 4096
 # Subtitle-text hashes: one hash per cue, aligned by time to find re-timed copies and clips.
 [subtitle]
 enabled = true
-# Cues with fewer words are not hashed.
+# Cues with fewer words are not hashed (too common: "yes", "okay")...
 min_words = 3
+# ...unless fewer than this share of the file's cues are that long (a file of short lines, such
+# as single words): then every cue is hashed, so the file can still be aligned and given an offset.
+short_cue_share = 0.5
 # Matching cues within this many ms of the found offset count.
 offset_tolerance_ms = 1000
 coverage_match = 0.8

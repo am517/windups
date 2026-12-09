@@ -423,6 +423,33 @@ mod tests {
     }
 
     #[test]
+    fn two_subtitle_files_shifted_by_two_seconds_report_the_offset_even_with_short_cues() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = TextCfgs::default();
+        let mut s = Store::open(&d.path().join("larry.db"), 5).unwrap();
+        // Single-word cues, and normal ones.
+        let short: Vec<String> = (0..12).map(|i| format!("Word{i}")).collect();
+        let long: Vec<String> = (0..12).map(|i| words(i + 40, 6)).collect();
+        for (name, lines) in [("short", short), ("long", long)] {
+            let (a, b) = (
+                d.path().join(format!("{name}1.srt")),
+                d.path().join(format!("{name}2.srt")),
+            );
+            std::fs::write(&a, srt(&lines, 0)).unwrap();
+            std::fs::write(&b, srt(&lines, 2000)).unwrap();
+            record_text(&mut s, &a, None, &cfg).unwrap();
+            let (_, _, m) = record_text(&mut s, &b, None, &cfg).unwrap();
+            let c = m
+                .iter()
+                .find(|m| m.path.ends_with(&format!("{name}1.srt")))
+                .and_then(|m| m.cues.as_ref())
+                .unwrap_or_else(|| panic!("{name}: no cue alignment in {m:?}"));
+            assert_eq!(c.offset_ms, -2000, "{name}");
+            assert!(evidence(&m[0]).contains("subtitle cues aligned at -2000 ms"));
+        }
+    }
+
+    #[test]
     fn a_text_with_one_line_appended_reports_the_old_bytes_unchanged_and_only_the_tail_new() {
         let d = tempfile::tempdir().unwrap();
         let cfg = TextCfgs::default();
