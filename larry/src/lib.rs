@@ -8,7 +8,9 @@ pub mod audiomatch;
 pub mod chunks;
 pub mod cli;
 pub mod fingerprint;
+pub mod fullpass;
 pub mod hash;
+pub mod idle;
 pub mod image;
 pub mod index;
 pub mod kinds;
@@ -44,6 +46,7 @@ pub struct Config {
     pub chunk: chunks::ChunkCfg,
     pub subtitle: subtitle::SubtitleCfg,
     pub index: index::IndexCfg,
+    pub full_pass: fullpass::FullPassCfg,
 }
 
 impl Config {

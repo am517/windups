@@ -1,10 +1,16 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(as_json) = windups::base::help::requested(&args) {
-        let commands = [(
-            "hash",
-            "print each file's content hash, partial by default; --store records it in larry.db (hash [--full] [--store] [-j] [--dry-run] FILE...)",
-        )];
+        let commands = [
+            (
+                "hash",
+                "print each file's content hash, partial by default; --store records it in larry.db (hash [--full] [--store] [-j] [--dry-run] FILE...)",
+            ),
+            (
+                "full-pass",
+                "when the device is idle, give files that only have a partial hash a whole-file hash, and index older files (full-pass [--force] [--max N] [--dry-run])",
+            ),
+        ];
         let v = env!("CARGO_PKG_VERSION");
         if as_json {
             println!(
@@ -100,6 +106,16 @@ fn main() {
             }
             if results.iter().any(|(_, h)| h.is_err()) {
                 std::process::exit(1);
+            }
+        }
+        Some("full-pass") => {
+            let user = windups::paths::windup_config("larry");
+            match larry::Config::load(Some(&user)) {
+                Ok(cfg) => std::process::exit(larry::fullpass::main(&sub, &cfg)),
+                Err(e) => {
+                    eprintln!("larry: {e}");
+                    std::process::exit(1);
+                }
             }
         }
         _ => {

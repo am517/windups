@@ -141,3 +141,22 @@ audio_sample = 4
 audio_min_votes = 2
 # Shared subtitle cue hashes needed for a candidate.
 subtitle_min_votes = 2
+
+# The idle full-hash pass (`larry full-pass`): files that only have a partial hash get a whole-file
+# hash (proof of identical bytes) when the device is idle, without slowing it. Benchmark:
+# docs/larry_benchmarks.md, card 8.
+[full_pass]
+enabled = true
+# Only run when idle: one-minute load per CPU at or below max_load_per_cpu, and not on battery.
+idle_only = true
+max_load_per_cpu = 0.5
+skip_on_battery = true
+# Read speed cap (MB/s, 0 = none): keeps hashing to a small share of one core.
+max_mb_per_sec = 100
+# Read buffer (KiB): the pass's memory use is about this.
+buffer_kib = 1024
+# Re-check idleness every this many MB of one file.
+check_every_mb = 64
+# Most files per run (0 = all) and files given index keys between idle checks.
+max_files = 0
+index_batch = 200
