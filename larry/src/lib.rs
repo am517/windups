@@ -42,6 +42,7 @@ pub struct Config {
     pub text: textsim::TextCfg,
     pub chunk: chunks::ChunkCfg,
     pub subtitle: subtitle::SubtitleCfg,
+    pub index: index::IndexCfg,
 }
 
 impl Config {
@@ -51,6 +52,7 @@ impl Config {
             text: self.text.clone(),
             chunk: self.chunk.clone(),
             subtitle: self.subtitle.clone(),
+            index: self.index.clone(),
         }
     }
 }
@@ -70,7 +72,11 @@ impl Config {
                 }
             }
         }
-        t.try_into().map_err(|e| format!("larry config: {e}"))
+        let mut c: Self = t.try_into().map_err(|e| format!("larry config: {e}"))?;
+        c.image.index = c.index.clone();
+        c.video.index = c.index.clone();
+        c.audio.index = c.index.clone();
+        Ok(c)
     }
 }
 
@@ -106,6 +112,9 @@ mod tests {
         let cfg = Config::load(None).unwrap();
         assert_eq!(cfg.hash.mode, "partial");
         assert!(!cfg.fingerprint.enabled);
+        assert!(cfg.index.enabled);
+        assert_eq!(cfg.image.index.image_bands, cfg.index.image_bands);
+        assert_eq!(cfg.video.index.video_min_votes, cfg.index.video_min_votes);
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("a.mkv");
         std::fs::write(&f, b"x").unwrap();

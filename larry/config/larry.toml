@@ -124,3 +124,20 @@ coverage_close = 0.3
 same_ratio = 0.9
 # Largest frame-rate change tried (0.1 = 10%; 0 = offset only).
 max_rate_change = 0.1
+
+# Look-alike index: band keys so a new file is compared only with stored files that share a key,
+# not with every stored file. From the benchmark (docs/larry_benchmarks.md, card 6).
+[index]
+enabled = true
+# Pieces per 64-bit image hash (1, 2, 4, 8 or 16).
+image_bands = 8
+# Minhash values per band (text).
+minhash_rows = 2
+# Pieces per 64-bit video frame hash, and shared pieces needed for a candidate.
+video_bands = 4
+video_min_votes = 4
+# One audio item in this many is indexed (chosen by value), and shared items needed.
+audio_sample = 4
+audio_min_votes = 2
+# Shared subtitle cue hashes needed for a candidate.
+subtitle_min_votes = 2

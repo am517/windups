@@ -24,14 +24,19 @@ pub struct AudioMatch {
 }
 
 /// Stored audio fingerprints, except `skip`.
-fn stored(store: &mut Store, skip: i64) -> Result<Vec<(i64, String, Vec<u32>)>, String> {
+fn stored(
+    store: &mut Store,
+    skip: i64,
+    ids: Option<&[i64]>,
+) -> Result<Vec<(i64, String, Vec<u32>)>, String> {
     let mut st = store
         .conn()
-        .prepare(
+        .prepare(&format!(
             "SELECT h.file_id, f.path, h.value FROM hashes h JOIN files f ON f.id = h.file_id
-             WHERE h.kind = 'audio' AND h.algo = 'chromaprint' AND h.params = ?1 AND h.file_id <> ?2
+             WHERE h.kind = 'audio' AND h.algo = 'chromaprint' AND h.params = ?1 AND h.file_id <> ?2{}
              ORDER BY h.file_id",
-        )
+            crate::index::file_filter(ids)
+        ))
         .map_err(|e| e.to_string())?;
     let rows = st
         .query_map(rusqlite::params![PARAMS, skip], |r| {
@@ -73,8 +78,19 @@ pub fn record_audio(
     let rec = store
         .record_file(path, media_of(path).as_str(), exact, &recs)
         .map_err(audio::AudioSkip::Undecodable)?;
+    let space = (
+        format!("audio/chromaprint/{PARAMS}"),
+        crate::index::audio_keys(&fp.items, cfg.index.audio_sample),
+        cfg.index.audio_min_votes,
+    );
+    let ids = crate::index::shortlist(store.conn(), &cfg.index, rec.file_id, &[space])
+        .map_err(audio::AudioSkip::Undecodable)?;
     let mut matches = Vec::new();
-    for (id, p, other) in stored(store, rec.file_id).map_err(audio::AudioSkip::Undecodable)? {
+    let others = match ids.as_deref() {
+        Some([]) => Vec::new(),
+        ids => stored(store, rec.file_id, ids).map_err(audio::AudioSkip::Undecodable)?,
+    };
+    for (id, p, other) in others {
         let Some(al) = audiomatch::align_audio(&fp.items, &other, cfg) else {
             continue;
         };

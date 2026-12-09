@@ -7,6 +7,7 @@
 //! Stored rows: `text_sim`/`minhash` (one per file, a binary blob), `chunk`/`fastcdc` (one per chunk, with
 //! `start_byte`/`end_byte`) and `subtitle`/`cue64` (one per cue, with `start_ms`/`end_ms`).
 use crate::chunks::{self, Chunk, ChunkCfg, ChunkDiff};
+use crate::index;
 use crate::kinds::HashKind;
 use crate::media::{Media, media_of};
 use crate::propose::{self, Proposal};
@@ -22,6 +23,8 @@ pub struct TextCfgs {
     pub text: TextCfg,
     pub chunk: ChunkCfg,
     pub subtitle: SubtitleCfg,
+    /// The look-alike index settings.
+    pub index: crate::index::IndexCfg,
 }
 
 /// What one file yields for matching.
@@ -123,19 +126,21 @@ fn stored(
     store: &mut Store,
     skip: i64,
     cfg: &TextCfgs,
+    ids: Option<&[i64]>,
 ) -> Result<Vec<(i64, String, TextPrint)>, String> {
     use std::collections::BTreeMap;
     let mut by: BTreeMap<i64, (String, TextPrint)> = BTreeMap::new();
     let mut st = store
         .conn()
-        .prepare(
+        .prepare(&format!(
             "SELECT h.file_id, f.path, h.kind, h.value, h.start_ms, h.start_byte, h.end_byte
              FROM hashes h JOIN files f ON f.id = h.file_id
              WHERE h.file_id <> ?1 AND ((h.kind = 'text_sim' AND h.algo = 'minhash' AND h.params = ?2)
                 OR (h.kind = 'chunk' AND h.algo = 'fastcdc' AND h.params = ?3)
-                OR (h.kind = 'subtitle' AND h.algo = 'cue64' AND h.params = ?4))
+                OR (h.kind = 'subtitle' AND h.algo = 'cue64' AND h.params = ?4)){}
              ORDER BY h.file_id, h.start_byte, h.start_ms",
-        )
+            crate::index::file_filter(ids)
+        ))
         .map_err(|e| e.to_string())?;
     let rows = st
         .query_map(
@@ -208,8 +213,28 @@ pub fn record_text(
         recs.insert(0, HashRecord::whole(HashKind::of_blake3(h), "blake3", h));
     }
     let rec = store.record_file(path, media_of(path).as_str(), exact, &recs)?;
+    let mut spaces = Vec::new();
+    if let Some(s) = &print.sketch {
+        spaces.push((
+            format!("text_sim/minhash/{}", sketch_params(&cfg.text)),
+            index::minhash_keys(&s.minhash, cfg.index.minhash_rows),
+            1,
+        ));
+    }
+    if !print.cues.is_empty() {
+        spaces.push((
+            format!("subtitle/cue64/{CUE_PARAMS}"),
+            index::sequence_keys(print.cues.iter().map(|(_, h)| *h)),
+            cfg.index.subtitle_min_votes,
+        ));
+    }
+    let ids = index::shortlist(store.conn(), &cfg.index, rec.file_id, &spaces)?;
+    let others = match ids.as_deref() {
+        Some([]) => Vec::new(),
+        ids => stored(store, rec.file_id, cfg, ids)?,
+    };
     let mut out = Vec::new();
-    for (id, p, other) in stored(store, rec.file_id, cfg)? {
+    for (id, p, other) in others {
         let Some((text, cues)) = compare(&print, &other, cfg) else {
             continue;
         };

@@ -37,15 +37,17 @@ fn stored_sequences(
     store: &mut Store,
     params: &str,
     skip: Option<i64>,
+    ids: Option<&[i64]>,
 ) -> Result<Vec<(i64, String, Sequences)>, String> {
     let mut st = store
         .conn()
-        .prepare(
+        .prepare(&format!(
             "SELECT h.file_id, f.path, h.algo, h.value, h.start_ms FROM hashes h
              JOIN files f ON f.id = h.file_id
-             WHERE h.kind = 'perceptual' AND h.params = ?1 AND h.start_ms >= 0
+             WHERE h.kind = 'perceptual' AND h.params = ?1 AND h.start_ms >= 0{}
              ORDER BY h.file_id, h.start_ms",
-        )
+            crate::index::file_filter(ids)
+        ))
         .map_err(|e| e.to_string())?;
     let rows = st
         .query_map([params], |r| {
@@ -75,6 +77,32 @@ fn stored_sequences(
             .push((t, value));
     }
     Ok(out)
+}
+
+/// Index keys of a video: the pieces of every frame hash, band numbered per algorithm
+/// (algorithm position * 16 + piece), each distinct piece once.
+fn frame_keys(frames: &[video::FrameHashes], bands: u32) -> Vec<crate::index::Key> {
+    let mut algos: Vec<&str> = Vec::new();
+    let mut keys = Vec::new();
+    for f in frames {
+        for h in &f.hashes {
+            let a = h.algo.as_str();
+            let pos = algos.iter().position(|x| *x == a).unwrap_or_else(|| {
+                algos.push(a);
+                algos.len() - 1
+            });
+            if let Some(v) = crate::index::hex_u64(&h.value) {
+                keys.extend(
+                    crate::index::bit_keys(v, bands)
+                        .into_iter()
+                        .map(|(b, k)| (pos as i64 * 16 + b, k)),
+                );
+            }
+        }
+    }
+    keys.sort_unstable();
+    keys.dedup();
+    keys
 }
 
 fn frame_records(frames: &[video::FrameHashes], cfg: &VideoCfg) -> Vec<HashRecord> {
@@ -130,10 +158,24 @@ pub fn record_video(
         .record_file(path, "video", exact, &recs)
         .map_err(video::VideoSkip::Failed)?;
     let q = align::sequences(&frames);
+    let ids = crate::index::shortlist(
+        store.conn(),
+        &cfg.index,
+        rec.file_id,
+        &[(
+            format!("video/{}", params(cfg)),
+            frame_keys(&frames, cfg.index.video_bands),
+            cfg.index.video_min_votes,
+        )],
+    )
+    .map_err(video::VideoSkip::Failed)?;
+    let others = match ids.as_deref() {
+        Some([]) => Vec::new(),
+        ids => stored_sequences(store, &params(cfg), Some(rec.file_id), ids)
+            .map_err(video::VideoSkip::Failed)?,
+    };
     let mut matches = Vec::new();
-    for (id, p, c) in stored_sequences(store, &params(cfg), Some(rec.file_id))
-        .map_err(video::VideoSkip::Failed)?
-    {
+    for (id, p, c) in others {
         let Some(al) = align::align(&q, &c, cfg) else {
             continue;
         };

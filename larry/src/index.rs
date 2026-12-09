@@ -1,13 +1,15 @@
 //! The look-alike index: band keys in `hash_bands` (schema v3) so a new file is compared only
 //! with stored files that share a key, not with every stored file.
 //!
-//! - 64-bit hashes (image dhash/phash, video frame hashes) are cut into `[index] bit_bands`
-//!   equal pieces; two hashes within `bit_bands - 1` bits always share a piece, and most pairs
-//!   within the look-alike thresholds do (measured in docs/larry_benchmarks.md, card 6).
+//! - 64-bit hashes (image dhash/phash, video frame hashes) are cut into equal pieces
+//!   (`[index] image_bands`, `video_bands`); two hashes within `bands - 1` bits always share a
+//!   piece, and most pairs within the look-alike thresholds do (docs/larry_benchmarks.md, card 6).
 //! - Minhash sketches are cut into bands of `[index] minhash_rows` values (locality-sensitive
 //!   hashing): texts with a high overlap share a band with high probability.
 //! - Sequences (video frames, audio items, subtitle cues) give many keys per file; a stored file
-//!   is a candidate when it shares at least `[index] min_votes` of them.
+//!   is a candidate when it shares enough of them (`*_min_votes`).
+//!
+//! Files recorded before schema v3 have no keys until they are hashed again.
 //!
 //! The index is a shortlist only: candidates are still compared in full, so it never adds a
 //! match the full comparison would not make.
@@ -21,24 +23,33 @@ use serde::Deserialize;
 pub struct IndexCfg {
     /// Use the index (off = compare with every stored file, as before).
     pub enabled: bool,
-    /// Pieces per 64-bit hash (1, 2, 4, 8 or 16).
-    pub bit_bands: u32,
-    /// Minhash values per band.
+    /// Pieces per 64-bit image hash (1, 2, 4, 8 or 16).
+    pub image_bands: u32,
+    /// Minhash values per band (text).
     pub minhash_rows: usize,
-    /// Keep one audio item in this many (by value, so copies keep the same ones).
+    /// Pieces per 64-bit video frame hash.
+    pub video_bands: u32,
+    /// Shared frame-hash pieces needed before a stored video is a candidate.
+    pub video_min_votes: usize,
+    /// Keep one audio item in this many (chosen by value, so copies keep the same ones).
     pub audio_sample: u32,
-    /// Shared keys needed before a sequence (video, audio, subtitles) is a candidate.
-    pub min_votes: usize,
+    /// Shared audio items needed before a stored file is a candidate.
+    pub audio_min_votes: usize,
+    /// Shared cue hashes needed before a stored subtitle file is a candidate.
+    pub subtitle_min_votes: usize,
 }
 
 impl Default for IndexCfg {
     fn default() -> Self {
         Self {
             enabled: true,
-            bit_bands: 8,
+            image_bands: 8,
             minhash_rows: 2,
+            video_bands: 4,
+            video_min_votes: 4,
             audio_sample: 4,
-            min_votes: 2,
+            audio_min_votes: 2,
+            subtitle_min_votes: 2,
         }
     }
 }
@@ -134,6 +145,53 @@ pub fn candidates(
         .collect();
     out.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     Ok(out)
+}
+
+/// Audio items kept for the index: one in `sample`, chosen by value.
+pub fn audio_keys(items: &[u32], sample: u32) -> Vec<Key> {
+    let s = sample.max(1);
+    sequence_keys(
+        items
+            .iter()
+            .filter(|x| (*x >> 16) % s == 0)
+            .map(|x| u64::from(*x)),
+    )
+}
+
+/// One index space for a file: its name, its keys and the shared keys a candidate needs.
+pub type Space = (String, Vec<Key>, usize);
+
+/// Stores the file's keys in each space and returns the stored files sharing enough keys in any
+/// of them, or None when the index is off (then the caller compares with every stored file).
+pub fn shortlist(
+    c: &Connection,
+    cfg: &IndexCfg,
+    file_id: i64,
+    spaces: &[Space],
+) -> Result<Option<Vec<i64>>, String> {
+    if !cfg.enabled {
+        return Ok(None);
+    }
+    let mut ids = Vec::new();
+    for (space, keys, min_votes) in spaces {
+        set(c, file_id, space, keys)?;
+        ids.extend(
+            candidates(c, space, keys, file_id, *min_votes)?
+                .into_iter()
+                .map(|(id, _)| id),
+        );
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(Some(ids))
+}
+
+/// SQL condition limiting `h.file_id` to a shortlist (empty = no limit). Ids are integers.
+pub fn file_filter(ids: Option<&[i64]>) -> String {
+    ids.map_or_else(String::new, |ids| {
+        let list: Vec<String> = ids.iter().map(i64::to_string).collect();
+        format!(" AND h.file_id IN ({})", list.join(","))
+    })
 }
 
 #[cfg(test)]

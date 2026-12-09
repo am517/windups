@@ -38,6 +38,9 @@ pub struct AudioCfg {
     pub coverage_close: f64,
     /// Duration ratio (shorter / longer) at or above which a full match is "same", else "clip".
     pub same_duration_ratio: f64,
+    /// The look-alike index settings, copied from `[index]` when the config loads.
+    #[serde(skip)]
+    pub index: crate::index::IndexCfg,
 }
 
 impl Default for AudioCfg {
@@ -50,6 +53,7 @@ impl Default for AudioCfg {
             coverage_match: 0.8,
             coverage_close: 0.4,
             same_duration_ratio: 0.9,
+            index: Default::default(),
         }
     }
 }

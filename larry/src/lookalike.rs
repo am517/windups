@@ -6,6 +6,7 @@
 //! below that algorithm's threshold, and they share at least one algorithm. Requiring agreement
 //! across algorithms cuts false matches; the per-algorithm thresholds are in `[image.distance]`.
 use crate::image::{self, ImageCfg, PerceptualHash};
+use crate::index;
 use crate::kinds::HashKind;
 use crate::propose::{self, Proposal};
 use crate::store::{HashRecord, Store};
@@ -114,15 +115,32 @@ pub fn find_matches(
     cfg: &ImageCfg,
     dist: &DistanceCfg,
 ) -> Result<Vec<Match>, String> {
-    // Candidates: other files with a perceptual hash of one of these algorithms and settings.
+    let params = image::params(cfg);
+    // Shortlist from the index (files sharing a piece of any hash), then compare in full.
+    let spaces: Vec<index::Space> = hs
+        .iter()
+        .filter_map(|h| {
+            let v = index::hex_u64(&h.value)?;
+            let keys = index::bit_keys(v, cfg.index.image_bands);
+            Some((
+                format!("perceptual/{}/{}", h.algo.as_str(), h.params),
+                keys,
+                1,
+            ))
+        })
+        .collect();
+    let ids = index::shortlist(store.conn(), &cfg.index, file_id, &spaces)?;
+    if ids.as_ref().is_some_and(Vec::is_empty) {
+        return Ok(Vec::new());
+    }
     let mut st = store
         .conn()
-        .prepare(
+        .prepare(&format!(
             "SELECT h.file_id, f.path, h.algo, h.value FROM hashes h JOIN files f ON f.id = h.file_id
-             WHERE h.kind = 'perceptual' AND h.params = ?1 AND h.file_id <> ?2 ORDER BY h.file_id",
-        )
+             WHERE h.kind = 'perceptual' AND h.params = ?1 AND h.file_id <> ?2{} ORDER BY h.file_id",
+            index::file_filter(ids.as_deref())
+        ))
         .map_err(|e| e.to_string())?;
-    let params = image::params(cfg);
     let rows = st
         .query_map(rusqlite::params![params, file_id], |r| {
             Ok((
