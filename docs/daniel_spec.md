@@ -298,3 +298,5 @@ Answers are marked DECIDED or PROPOSED as given; a PROPOSED answer is not built 
 14. **Tasks.** **DECIDED (2026-11-27):** tasks (planned actions such as Suzan's, and Julie's task
     list) live in their **own separate operational database**, apart from the catalogs. See
     `docs/suzan_spec.md` for the flow.
+
+- `daniel status [--db PATH] [-j]`: read-only. Lists each file in media.db with its media row (`path`, `kind`, `title`, `year`, `lifecycle`; `-` when there is no media row), plus counts of files, media rows and files without media. media.db is opened read-only and never created or migrated. `-j` prints the same as JSON.

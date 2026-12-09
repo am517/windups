@@ -1,0 +1,232 @@
+//! `daniel status [--db PATH] [-j]`: the files in media.db and the media row each points at
+//! (path, kind, title, year, lifecycle), plus counts. Read-only: media.db is opened read-only and
+//! never created or migrated.
+use rusqlite::Connection;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+/// Usage line for `daniel status`.
+pub fn usage() -> &'static str {
+    "usage: daniel status [--db PATH] [-j]"
+}
+
+/// One file and its media row (media fields are None when the file has no media row).
+#[derive(Debug, PartialEq)]
+pub struct FileRow {
+    /// Path of the file.
+    pub path: String,
+    /// Media kind (movie, show, ...), when the file has a media row.
+    pub kind: Option<String>,
+    /// Media title, when known.
+    pub title: Option<String>,
+    /// Media year, when known.
+    pub year: Option<i64>,
+    /// Media lifecycle state, when set.
+    pub lifecycle: Option<String>,
+}
+
+/// Counts over media.db.
+#[derive(Debug, PartialEq, Default)]
+pub struct Counts {
+    /// Rows in `files`.
+    pub files: i64,
+    /// Rows in `media`.
+    pub media: i64,
+    /// Files with no media row.
+    pub files_without_media: i64,
+}
+
+fn count(c: &Connection, sql: &str) -> Result<i64, String> {
+    c.query_row(sql, [], |r| r.get(0))
+        .map_err(|e| e.to_string())
+}
+
+/// Files with their media rows, by path.
+pub fn files(c: &Connection) -> Result<Vec<FileRow>, String> {
+    let mut st = c
+        .prepare(
+            "SELECT f.path, m.kind, m.title, m.year, m.lifecycle
+             FROM files f LEFT JOIN media m ON m.id = f.media_id
+             ORDER BY f.path",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(FileRow {
+                path: r.get(0)?,
+                kind: r.get(1)?,
+                title: r.get(2)?,
+                year: r.get(3)?,
+                lifecycle: r.get(4)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// File and media counts.
+pub fn counts(c: &Connection) -> Result<Counts, String> {
+    Ok(Counts {
+        files: count(c, "SELECT count(*) FROM files")?,
+        media: count(c, "SELECT count(*) FROM media")?,
+        files_without_media: count(c, "SELECT count(*) FROM files WHERE media_id IS NULL")?,
+    })
+}
+
+fn show<T: std::fmt::Display>(v: &Option<T>) -> String {
+    v.as_ref()
+        .map_or_else(|| "-".to_string(), |x| x.to_string())
+}
+
+/// Plain text, same shape as the other windups' lists:
+/// ```text
+/// files: 2; media: 3; files without media: 0
+///   path: /media/Mountain.mkv
+///     kind: movie
+///     title: Mountain
+///     year: 2017
+///     lifecycle: complete
+/// ```
+pub fn human(rows: &[FileRow], n: &Counts) -> String {
+    let mut out = format!(
+        "files: {}; media: {}; files without media: {}\n",
+        n.files, n.media, n.files_without_media
+    );
+    for r in rows {
+        let _ = writeln!(out, "  path: {}", r.path);
+        let _ = writeln!(out, "    kind: {}", show(&r.kind));
+        let _ = writeln!(out, "    title: {}", show(&r.title));
+        let _ = writeln!(out, "    year: {}", show(&r.year));
+        let _ = writeln!(out, "    lifecycle: {}", show(&r.lifecycle));
+    }
+    out
+}
+
+/// JSON: `{"v":1,"ok":true,"counts":{...},"files":[...]}`.
+pub fn json(rows: &[FileRow], n: &Counts) -> String {
+    let files: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "path": r.path,
+                "kind": r.kind,
+                "title": r.title,
+                "year": r.year,
+                "lifecycle": r.lifecycle,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "v": 1,
+        "ok": true,
+        "counts": {
+            "files": n.files,
+            "media": n.media,
+            "files_without_media": n.files_without_media,
+        },
+        "files": files,
+    })
+    .to_string()
+        + "\n"
+}
+
+/// Parse `[--db PATH] [-j]` and read media.db read-only.
+pub fn run(args: &[String]) -> Result<String, String> {
+    let (mut db, mut json_out) = (String::new(), false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--db" => {
+                db = it
+                    .next()
+                    .ok_or_else(|| format!("--db needs a path\n{}", usage()))?
+                    .clone()
+            }
+            "-j" | "--json" => json_out = true,
+            s => return Err(format!("unexpected argument: {s}\n{}", usage())),
+        }
+    }
+    let path: PathBuf = if db.is_empty() {
+        windups::Settings::load()?.database_path()
+    } else {
+        PathBuf::from(db)
+    };
+    let Some(c) = crate::find::open_read_only(Path::new(&path))? else {
+        let note = format!("no media.db yet ({})", path.display());
+        return Ok(if json_out {
+            serde_json::json!({"v": 1, "ok": true, "counts": {"files": 0, "media": 0, "files_without_media": 0}, "files": [], "note": note}).to_string() + "\n"
+        } else {
+            format!("{note}\nfiles: 0; media: 0; files without media: 0\n")
+        });
+    };
+    let rows = files(&c)?;
+    let n = counts(&c)?;
+    Ok(if json_out {
+        json(&rows, &n)
+    } else {
+        human(&rows, &n)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(d: &tempfile::TempDir) -> PathBuf {
+        let p = d.path().join("media.db");
+        let c = windups::db::open(&p).unwrap();
+        c.execute_batch(
+            "INSERT INTO media(id, kind, title, year, lifecycle) VALUES (1, 'movie', 'Mountain', 2017, 'complete');
+             INSERT INTO files(path, media_id) VALUES ('/media/Mountain.mkv', 1);
+             INSERT INTO files(path) VALUES ('/media/loose.mkv');",
+        )
+        .unwrap();
+        p
+    }
+
+    #[test]
+    fn files_show_their_media_row_and_counts() {
+        let d = tempfile::tempdir().unwrap();
+        let p = fixture(&d);
+        let c = crate::find::open_read_only(&p).unwrap().unwrap();
+        let rows = files(&c).unwrap();
+        let n = counts(&c).unwrap();
+        assert_eq!(
+            n,
+            Counts {
+                files: 2,
+                media: 1,
+                files_without_media: 1
+            }
+        );
+        let text = human(&rows, &n);
+        assert!(text.contains("  path: /media/Mountain.mkv\n    kind: movie\n    title: Mountain\n    year: 2017\n    lifecycle: complete"), "{text}");
+        assert!(
+            text.contains(
+                "  path: /media/loose.mkv\n    kind: -\n    title: -\n    year: -\n    lifecycle: -"
+            ),
+            "{text}"
+        );
+        let j: serde_json::Value = serde_json::from_str(&json(&rows, &n)).unwrap();
+        assert_eq!(j["counts"]["files"], 2);
+        assert_eq!(j["files"][0]["kind"], "movie");
+        assert!(j["files"][1]["kind"].is_null());
+    }
+
+    #[test]
+    fn status_is_read_only_and_does_not_create_media_db() {
+        let d = tempfile::tempdir().unwrap();
+        let p = fixture(&d);
+        let before = std::fs::read(&p).unwrap();
+        let out = run(&["--db".into(), p.display().to_string()]).unwrap();
+        assert!(
+            out.starts_with("files: 2; media: 1; files without media: 1"),
+            "{out}"
+        );
+        assert_eq!(std::fs::read(&p).unwrap(), before);
+        let missing = d.path().join("absent").join("media.db");
+        let out = run(&["--db".into(), missing.display().to_string()]).unwrap();
+        assert!(out.starts_with("no media.db yet"), "{out}");
+        assert!(!missing.exists());
+    }
+}

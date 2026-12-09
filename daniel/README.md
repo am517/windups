@@ -32,3 +32,5 @@ daniel connected --id 4 --depth 1 -j      # several share a name: pick by id
 cargo test -p daniel --test ingest
 cargo test --workspace
 ```
+
+- `daniel status [--db PATH] [-j]`: read-only. Lists each file in media.db with its media row (`path`, `kind`, `title`, `year`, `lifecycle`; `-` when there is no media row), plus counts of files, media rows and files without media. media.db is opened read-only and never created or migrated. `-j` prints the same as JSON.

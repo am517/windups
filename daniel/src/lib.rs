@@ -20,6 +20,7 @@ pub mod receive;
 pub mod sensitivity;
 #[cfg(unix)]
 pub mod serve;
+pub mod status;
 pub mod store;
 pub mod subtitles;
 pub mod tasks;
