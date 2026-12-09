@@ -166,14 +166,14 @@ pub fn run(args: &[String]) -> Result<String, String> {
         let mut v: serde_json::Value = serde_json::from_str(&json(&rows, &n)).unwrap_or_default();
         if no_larry {
             v["catalog_rebuilt"] = serde_json::Value::Bool(true);
-            v["hint"] = crate::catalog_id::REBUILT_LINE.into();
+            v["hint"] = crate::catalog_id::NO_HASHES_LINE.into();
         }
         v.to_string() + "\n"
     } else {
         human(&rows, &n)
     };
     if no_larry && !json_out {
-        out.push_str(crate::catalog_id::REBUILT_LINE);
+        out.push_str(crate::catalog_id::NO_HASHES_LINE);
         out.push('\n');
     }
     Ok(out)
@@ -260,9 +260,10 @@ mod rebuilt_tests {
         };
         let out = run(&args(false)).unwrap();
         assert!(
-            out.ends_with("catalog rebuilt: run larry sync --all\n"),
+            out.ends_with("no Larry hashes yet: run larry sync --all\n"),
             "{out}"
         );
+        assert!(!out.contains("catalog rebuilt"), "{out}");
         assert!(
             run(&args(true))
                 .unwrap()

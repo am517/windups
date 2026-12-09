@@ -7,7 +7,10 @@
 use rusqlite::{Connection, OptionalExtension};
 
 /// The line shown when a resend is needed.
-pub const REBUILT_LINE: &str = "catalog rebuilt: run larry sync --all";
+/// Shown when Daniel holds no Larry hashes. Daniel cannot tell a new catalog from a rebuilt
+/// one (a rebuilt one is a new file), so he says this; Larry, who remembers earlier catalog
+/// ids, says "catalog rebuilt" when he saw a different id before.
+pub const NO_HASHES_LINE: &str = "no Larry hashes yet: run larry sync --all";
 
 fn state(c: &Connection, key: &str) -> Option<String> {
     c.query_row(

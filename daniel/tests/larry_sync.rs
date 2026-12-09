@@ -211,12 +211,15 @@ fn a_rebuilt_daniel_catalog_is_reported_and_all_clears_it() {
     let mut a = larry_with_files(d.path());
     let (sock, sw) = serve_swappable(d.path());
     let cfg = SyncCfg::default();
-    // Daniel has no Larry hashes yet: the hint shows.
+    // Daniel has no Larry hashes yet, and Larry saw no earlier catalog id: the "no hashes" hint.
     let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
-    assert!(r.rebuilt_hint && r.sent == 2, "{r:?}");
+    assert!(r.rebuilt_hint && !r.hint_rebuilt && r.sent == 2, "{r:?}");
+    let out = syncrun::lines(&r, 2, "daniel", false);
     assert!(
-        syncrun::lines(&r, 2, "daniel", false).contains("catalog rebuilt: run larry sync --all")
+        out.contains("no Larry hashes yet: run larry sync --all"),
+        "{out}"
     );
+    assert!(!out.contains("catalog rebuilt"), "{out}");
     // Second run: same catalog id, Daniel now holds the files: no hint.
     let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
     assert!(!r.rebuilt_hint && r.sent == 0, "{r:?}");
@@ -225,11 +228,16 @@ fn a_rebuilt_daniel_catalog_is_reported_and_all_clears_it() {
     let m2 = d.path().join("m2.db").to_string_lossy().into_owned();
     *sw.db.lock().unwrap() = m2.clone();
     let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
-    assert!(r.rebuilt_hint && r.sent == 0, "{r:?}");
+    assert!(r.rebuilt_hint && r.hint_rebuilt && r.sent == 0, "{r:?}");
+    let out = syncrun::lines(&r, 0, "daniel", false);
+    assert!(
+        out.contains("catalog rebuilt: run larry sync --all"),
+        "{out}"
+    );
     assert_eq!(daniel_rows(&m2), 0);
     // The hint stays until a full resend.
     let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
-    assert!(r.rebuilt_hint, "{r:?}");
+    assert!(r.rebuilt_hint && r.hint_rebuilt, "{r:?}");
     let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, true).unwrap();
     assert!(!r.rebuilt_hint && r.sent == 2, "{r:?}");
     assert_eq!(daniel_rows(&m2), 2);

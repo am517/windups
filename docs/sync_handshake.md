@@ -82,7 +82,7 @@ Larry remembers what each target acknowledged in its `synced` table (path plus t
 
 A rebuilt Daniel catalog (media.db deleted and made again) has lost Larry's hashes, while Larry still records them as sent. Daniel reports this in two places, and never asks Larry himself:
 
-- **`daniel status`** adds the line `catalog rebuilt: run larry sync --all` when Daniel holds no Larry hashes (`larry_files` is empty). The JSON form adds `"catalog_rebuilt": true` and `"hint"`. Status stays read-only.
+- **`daniel status`** adds the line `no Larry hashes yet: run larry sync --all` when Daniel holds no Larry hashes (`larry_files` is empty). Daniel cannot tell a new catalog from a rebuilt one, so he uses this wording; only Larry, who remembers earlier catalog ids, says `catalog rebuilt`. The JSON form adds `"catalog_rebuilt": true` and `"hint"`. Status stays read-only.
 - **The hello reply** may carry two optional fields inside `hello`:
   - `catalog_id`: an id fixed when the catalog was created (schema v18, kept in `windup_state`). A rebuilt catalog gets a new id.
   - `catalog_rebuilt`: `true` when Daniel holds no Larry hashes.
@@ -91,7 +91,7 @@ A rebuilt Daniel catalog (media.db deleted and made again) has lost Larry's hash
 {"v":1,"hello":{"protocol":1,"schema":18,"fields":["…"],"reasons":["…"],"catalog_id":"3f9a…","catalog_rebuilt":true}}
 ```
 
-Larry remembers the catalog id he last synced to (his `peer_catalog` table, schema v7). He prints the same line `   catalog rebuilt: run larry sync --all` in the `larry sync` report when Daniel says so, or when the id differs from the remembered one. The remembered id is updated after a first sync, or after a `larry sync --all` that finished, so the hint stays until the resend is done. The opt-in background job (`full-pass --then-sync`) asks hello even when nothing is pending, so it prints the hint too.
+Larry remembers the catalog id he last synced to (his `peer_catalog` table, schema v7). He prints `   catalog rebuilt: run larry sync --all` in the `larry sync` report when the id differs from the remembered one, and `   no Larry hashes yet: run larry sync --all` when Daniel says he holds no Larry hashes but Larry has no earlier id for him. The remembered id is updated after a first sync, or after a `larry sync --all` that finished, so the hint stays until the resend is done. The opt-in background job (`full-pass --then-sync`) asks hello even when nothing is pending, so it prints the hint too.
 
 Older peers are safe: a hello without these fields never makes Larry hint, and a sender that does not know the fields ignores them (unknown JSON keys are skipped).
 

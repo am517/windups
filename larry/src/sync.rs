@@ -323,6 +323,9 @@ pub struct HashSyncReport {
     /// The peer's catalog looks rebuilt (said so, or a different id than last time) and this
     /// run was not `--all`: `larry sync --all` is needed once. A hint only.
     pub rebuilt_hint: bool,
+    /// The hint is a real rebuild (the peer's catalog id differs from the one Larry saw before),
+    /// not just a peer with no Larry hashes yet.
+    pub hint_rebuilt: bool,
 }
 
 /// Sends `file_ids` to `target`, `batch` files at a time, after asking what it takes.

@@ -60,6 +60,9 @@ pub fn run(
         let known = known_catalog(store, name)?;
         let changed = known.as_deref().is_some_and(|k| k != id);
         r.rebuilt_hint = (changed || r.peer_says_rebuilt) && !all;
+        // A different id than the one Larry saw before is a real rebuild; an empty Daniel with
+        // no earlier id only means he has not received hashes yet.
+        r.hint_rebuilt = changed;
         // Remember the id after a first sync, or after a full resend that finished.
         if (known.is_none() && !r.peer_says_rebuilt) || (all && complete) {
             remember_catalog(store, name, &id)?;
@@ -117,7 +120,12 @@ pub fn lines(r: &HashSyncReport, pending: usize, name: &str, dry_run: bool) -> S
     }
     s.push('\n');
     if r.rebuilt_hint {
-        s.push_str(&format!("   {}\n", REBUILT_LINE));
+        let line = if r.hint_rebuilt {
+            REBUILT_LINE
+        } else {
+            NO_HASHES_LINE
+        };
+        s.push_str(&format!("   {line}\n"));
     }
     for (p, why) in &r.refused {
         s.push_str(&format!("   refused  {p}: {why}\n"));
@@ -137,6 +145,8 @@ pub fn lines(r: &HashSyncReport, pending: usize, name: &str, dry_run: bool) -> S
 
 /// The hint printed when Daniel's catalog looks rebuilt.
 pub const REBUILT_LINE: &str = "catalog rebuilt: run larry sync --all";
+/// The hint when Daniel holds no Larry hashes and Larry has not seen an earlier catalog id.
+pub const NO_HASHES_LINE: &str = "no Larry hashes yet: run larry sync --all";
 
 /// Usage line for the command.
 pub const USAGE: &str = "usage: larry sync [--all] [--dry-run]";
