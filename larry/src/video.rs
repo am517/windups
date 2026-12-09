@@ -50,6 +50,10 @@ pub struct VideoCfg {
     pub still_max_distance: u32,
     /// Sampled frames needed before a video can count as a still picture.
     pub still_min_frames: usize,
+    /// A sampled frame counts as changed when, for any algorithm, it differs from the frame
+    /// before it by more than this many bits (of 64). The motion fraction is the share of
+    /// changed frames.
+    pub motion_change_distance: u32,
     /// Image settings for hashing a still picture once, copied from `[image]` at load.
     #[serde(skip)]
     pub image: crate::image::ImageCfg,
@@ -80,10 +84,45 @@ impl Default for VideoCfg {
             mirror: true,
             still_max_distance: 4,
             still_min_frames: 3,
+            motion_change_distance: 4,
             image: Default::default(),
             index: Default::default(),
         }
     }
+}
+
+/// Share of sampled frames that changed from the frame before (0 to 1); `None` with fewer than
+/// two frames. A video that never changes gives 0 (still picture), one that always does gives 1.
+pub fn motion_fraction(frames: &[FrameHashes], cfg: &VideoCfg) -> Option<f64> {
+    if frames.len() < 2 {
+        return None;
+    }
+    let changed = frames
+        .windows(2)
+        .filter(|w| {
+            w[1].hashes.iter().any(|h| {
+                w[0].hashes
+                    .iter()
+                    .find(|x| x.algo == h.algo)
+                    .and_then(|x| crate::image::distance(&x.value, &h.value))
+                    .is_some_and(|d| d > cfg.motion_change_distance)
+            })
+        })
+        .count();
+    Some(changed as f64 / (frames.len() - 1) as f64)
+}
+
+/// The motion fraction as a record to store with the file's hashes (`motion` / `fraction`; the
+/// threshold that made it is kept in `params`).
+pub fn motion_record(frames: &[FrameHashes], cfg: &VideoCfg) -> Option<crate::store::HashRecord> {
+    let f = motion_fraction(frames, cfg)?;
+    let mut r = crate::store::HashRecord::whole(
+        crate::kinds::HashKind::Motion,
+        "fraction",
+        &format!("{f:.4}"),
+    );
+    r.params = format!("change_distance={}", cfg.motion_change_distance);
+    Some(r)
 }
 
 /// One sampled frame's hashes.

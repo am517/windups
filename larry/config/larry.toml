@@ -80,6 +80,10 @@ mirror = true
 still_max_distance = 4
 # Fewest sampled frames before a video can count as a still picture.
 still_min_frames = 3
+# Motion fraction: a sampled frame counts as changed when, for any algorithm, it differs from the
+# frame before it by more than this many bits (of 64). The share of changed frames (0 = a still
+# picture, 1 = always moving) is stored with the hashes and synced to Daniel.
+motion_change_distance = 4
 
 # Per-algorithm frame thresholds (bits, of 64). At the chosen shift, a frame pair matches when at
 # least one algorithm is within its threshold. From the benchmark (docs/larry_benchmarks.md).

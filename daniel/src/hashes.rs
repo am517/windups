@@ -19,6 +19,7 @@ pub fn accept(db: &mut Connection, json: &str) -> Result<String, String> {
     let got = sync::parse(json)?;
     let tx = db.transaction().map_err(|e| format!("database: {e}"))?;
     let n = store(&tx, &got).map_err(|e| format!("database: {e}"))?;
+    crate::facts::apply_motion(&tx, &got.info.path)?;
     tx.commit().map_err(|e| format!("database: {e}"))?;
     Ok(format!("hashes: {} ({n})", got.info.path))
 }

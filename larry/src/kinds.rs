@@ -19,6 +19,8 @@ pub enum HashKind {
     TextSim,
     /// Content-defined chunk hash, for diffs.
     Chunk,
+    /// Share of a video's sampled frames that change (0 to 1): a measurement, not a hash.
+    Motion,
     /// A kind this build does not know (kept with its raw string).
     Unknown,
 }
@@ -33,6 +35,7 @@ impl HashKind {
         HashKind::Subtitle,
         HashKind::TextSim,
         HashKind::Chunk,
+        HashKind::Motion,
     ];
 
     /// The stored name of this kind.
@@ -45,6 +48,7 @@ impl HashKind {
             HashKind::Subtitle => "subtitle",
             HashKind::TextSim => "text_sim",
             HashKind::Chunk => "chunk",
+            HashKind::Motion => "motion",
             HashKind::Unknown => "unknown",
         }
     }

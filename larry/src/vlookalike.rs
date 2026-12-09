@@ -139,7 +139,8 @@ pub fn record(
     if crate::still::is_still(&s.frames, cfg)
         && let Some(first) = s.first
     {
-        let (_, matches) = crate::still::record(store, path, exact, first, cfg)
+        let motion = video::motion_record(&s.frames, cfg);
+        let (_, matches) = crate::still::record(store, path, exact, first, motion, cfg)
             .map_err(video::VideoSkip::Failed)?;
         return Ok(Recorded::Still {
             frames: s.frames.len(),
@@ -191,6 +192,7 @@ fn record_frames(
         recs.push(HashRecord::whole(HashKind::of_blake3(h), "blake3", h));
     }
     recs.extend(frame_records(&frames, cfg));
+    recs.extend(video::motion_record(&frames, cfg));
     let rec = store
         .record_file(path, "video", exact, &recs)
         .map_err(video::VideoSkip::Failed)?;

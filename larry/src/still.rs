@@ -43,6 +43,7 @@ pub fn record(
     path: &Path,
     exact: Option<&str>,
     picture: image::RgbImage,
+    motion: Option<HashRecord>,
     cfg: &VideoCfg,
 ) -> Result<(i64, Vec<Match>), String> {
     let icfg = &cfg.image;
@@ -59,6 +60,7 @@ pub fn record(
         recs.push(HashRecord::whole(HashKind::of_blake3(h), "blake3", h));
     }
     recs.extend(lookalike::to_records(&hs));
+    recs.extend(motion);
     let rec = store.record_file(path, "video", exact, &recs)?;
     let matches =
         lookalike::matches_with_mirror(store, rec.file_id, &hs, &mirrored, icfg, &icfg.distance)?;
@@ -115,6 +117,33 @@ mod tests {
     }
 
     #[test]
+    fn the_motion_fraction_is_the_share_of_frames_that_change_and_is_stored_with_the_hashes() {
+        use crate::video::{motion_fraction, motion_record};
+        let cfg = VideoCfg::default();
+        let same = vec![picture(2, 64, 64); 5];
+        assert_eq!(motion_fraction(&frames(&same, &cfg), &cfg), Some(0.0));
+        let moving: Vec<_> = (0..5).map(|i| picture(i, 64, 64)).collect();
+        let f = motion_fraction(&frames(&moving, &cfg), &cfg).unwrap();
+        assert!(f > 0.0 && f <= 1.0, "{f}");
+        // two still halves and a cut between them: 1 of 3 steps changes
+        let cut = [
+            picture(2, 64, 64),
+            picture(2, 64, 64),
+            picture(9, 64, 64),
+            picture(9, 64, 64),
+        ];
+        let f = motion_fraction(&frames(&cut, &cfg), &cfg).unwrap();
+        assert!((f - 1.0 / 3.0).abs() < 1e-9, "{f}");
+        assert_eq!(motion_fraction(&frames(&same[..1], &cfg), &cfg), None);
+        let r = motion_record(&frames(&cut, &cfg), &cfg).unwrap();
+        assert_eq!(
+            (r.kind.as_str(), r.algo.as_str(), r.value.as_str()),
+            ("motion", "fraction", "0.3333")
+        );
+        assert_eq!(r.params, "change_distance=4");
+    }
+
+    #[test]
     fn the_still_picture_finds_its_cover_image_and_stores_no_frame_sequence() {
         let d = tempfile::tempdir().unwrap();
         let cover = d.path().join("cover.png");
@@ -128,7 +157,7 @@ mod tests {
         let small = image::DynamicImage::ImageRgb8(picture(6, 640, 640))
             .resize_exact(64, 64, image::imageops::FilterType::Triangle)
             .into_rgb8();
-        let (id, m) = record(&mut s, &video, None, small, &cfg).unwrap();
+        let (id, m) = record(&mut s, &video, None, small, None, &cfg).unwrap();
         assert_eq!(m.len(), 1, "{m:?}");
         let timed: i64 = s
             .conn()

@@ -9,14 +9,36 @@ fn err(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
+/// Copies Larry's motion fraction for the file at `path` (his `motion` hash, synced into
+/// `larry_hashes`) into the file's qualities. Does nothing until both the catalog's file row and
+/// Larry's record exist, so it is tried from both sides (a Larry sync and a Jack handoff).
+pub fn apply_motion(c: &Connection, path: &str) -> Result<bool, String> {
+    let fraction: Option<String> = c
+        .query_row(
+            "SELECT h.value FROM larry_hashes h JOIN larry_files lf ON lf.id = h.file_id
+             WHERE lf.path = ?1 AND h.kind = 'motion' AND h.algo = 'fraction' LIMIT 1",
+            [path],
+            |r| r.get(0),
+        )
+        .ok();
+    let file: Option<i64> = c
+        .query_row("SELECT id FROM files WHERE path = ?1", [path], |r| r.get(0))
+        .ok();
+    match (fraction.and_then(|f| f.parse::<f64>().ok()), file) {
+        (Some(f), Some(id)) => set_motion_fraction(c, id, f).map(|()| true),
+        _ => Ok(false),
+    }
+}
+
 /// Stores a handoff's qualities (for its file) and labels (for the work the file points at).
 /// Returns a short note for the receipt, or None when the handoff carries neither.
 pub fn from_handoff(
     c: &Connection,
     h: &windups::handoff::Handoff,
 ) -> Result<Option<String>, String> {
+    let moved = apply_motion(c, &h.file.to_string_lossy())?;
     if h.qualities.is_none() && h.labels.is_empty() {
-        return Ok(None);
+        return Ok(moved.then(|| "motion fraction".to_string()));
     }
     let Some((file_id, media_id)) = c
         .query_row(
@@ -230,6 +252,36 @@ mod tests {
             ..h
         };
         assert_eq!(from_handoff(&c, &none).unwrap(), None);
+    }
+
+    #[test]
+    fn larrys_motion_fraction_reaches_the_file_from_either_side() {
+        let (_d, mut c) = db();
+        let rec = r#"{"v":1,"type":"larry.hashes","file":{"path":"/m/talk.mp4","size":1,"mtime":1,"kind":"video"},
+            "hashes":[{"kind":"motion","algo":"fraction","value":"0.4231","params":"change_distance=4"}]}"#;
+        crate::hashes::accept(&mut c, rec).unwrap();
+        let got: f64 = c
+            .query_row(
+                "SELECT motion_fraction FROM media_qualities WHERE file_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!((got - 0.4231).abs() < 1e-9);
+        // Larry first, file not in the catalog yet: nothing stored, then the handoff completes it
+        c.execute("DELETE FROM media_qualities", []).unwrap();
+        c.execute("UPDATE files SET path = '/m/other.mp4'", [])
+            .unwrap();
+        crate::hashes::accept(&mut c, rec).unwrap();
+        assert_eq!(
+            c.query_row("SELECT count(*) FROM media_qualities", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        c.execute("UPDATE files SET path = '/m/talk.mp4'", [])
+            .unwrap();
+        assert!(apply_motion(&c, "/m/talk.mp4").unwrap());
     }
 
     #[test]
