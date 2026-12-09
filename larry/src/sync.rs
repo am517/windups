@@ -47,6 +47,7 @@ pub fn local_capabilities(schema: i64) -> Capabilities {
         schema,
         fields,
         reasons: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -59,6 +60,7 @@ pub fn capabilities_for(schema: i64, kinds: &[&str]) -> Capabilities {
         schema,
         fields,
         reasons: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -314,6 +316,13 @@ pub struct HashSyncReport {
     pub dropped_kinds: Vec<String>,
     /// Bytes of record JSON sent.
     pub bytes: usize,
+    /// The catalog id the peer reported in its hello, if any.
+    pub peer_catalog_id: Option<String>,
+    /// The peer's hello said it holds no Larry hashes.
+    pub peer_says_rebuilt: bool,
+    /// The peer's catalog looks rebuilt (said so, or a different id than last time) and this
+    /// run was not `--all`: `larry sync --all` is needed once. A hint only.
+    pub rebuilt_hint: bool,
 }
 
 /// Sends `file_ids` to `target`, `batch` files at a time, after asking what it takes.
@@ -348,6 +357,11 @@ pub fn sync_files_with(
         Err(SendError::Rejected(_)) => None,
     };
     r.older_peer = peer.is_none();
+    r.peer_catalog_id = peer.as_ref().and_then(|c| c.catalog_id.clone());
+    r.peer_says_rebuilt = peer
+        .as_ref()
+        .and_then(|c| c.catalog_rebuilt)
+        .unwrap_or(false);
     let mut dropped = BTreeSet::new();
     let mut ids = file_ids.iter().peekable();
     while ids.peek().is_some() {

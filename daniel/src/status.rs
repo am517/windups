@@ -161,11 +161,22 @@ pub fn run(args: &[String]) -> Result<String, String> {
     };
     let rows = files(&c)?;
     let n = counts(&c)?;
-    Ok(if json_out {
-        json(&rows, &n)
+    let (_, no_larry) = crate::catalog_id::report(&c);
+    let mut out = if json_out {
+        let mut v: serde_json::Value = serde_json::from_str(&json(&rows, &n)).unwrap_or_default();
+        if no_larry {
+            v["catalog_rebuilt"] = serde_json::Value::Bool(true);
+            v["hint"] = crate::catalog_id::REBUILT_LINE.into();
+        }
+        v.to_string() + "\n"
     } else {
         human(&rows, &n)
-    })
+    };
+    if no_larry && !json_out {
+        out.push_str(crate::catalog_id::REBUILT_LINE);
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -228,5 +239,59 @@ mod tests {
         let out = run(&["--db".into(), missing.display().to_string()]).unwrap();
         assert!(out.starts_with("no media.db yet"), "{out}");
         assert!(!missing.exists());
+    }
+}
+
+#[cfg(test)]
+mod rebuilt_tests {
+    use super::*;
+
+    #[test]
+    fn status_says_when_daniel_holds_no_larry_hashes_and_stops_once_he_does() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("media.db");
+        drop(windups::db::open(&p).unwrap());
+        let args = |j: bool| {
+            let mut v = vec!["--db".to_string(), p.to_string_lossy().into_owned()];
+            if j {
+                v.push("-j".into());
+            }
+            v
+        };
+        let out = run(&args(false)).unwrap();
+        assert!(
+            out.ends_with("catalog rebuilt: run larry sync --all\n"),
+            "{out}"
+        );
+        assert!(
+            run(&args(true))
+                .unwrap()
+                .contains("\"catalog_rebuilt\":true")
+        );
+        // After a Larry record arrives the line goes away.
+        let mut c = windups::db::open(&p).unwrap();
+        crate::hashes::accept(
+            &mut c,
+            r#"{"type":"larry.hashes","file":{"path":"/a.jpg"},"hashes":[]}"#,
+        )
+        .unwrap();
+        drop(c);
+        let out = run(&args(false)).unwrap();
+        assert!(!out.contains("catalog rebuilt"), "{out}");
+        assert!(!run(&args(true)).unwrap().contains("catalog_rebuilt"));
+    }
+
+    #[test]
+    fn a_recreated_catalog_gets_a_new_id_and_the_same_file_keeps_its_id() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("m.db");
+        let id = |p: &std::path::Path| {
+            let c = windups::db::open(p).unwrap();
+            crate::catalog_id::catalog_id(&c).unwrap()
+        };
+        let first = id(&p);
+        assert_eq!(id(&p), first);
+        std::fs::remove_file(&p).unwrap();
+        assert_ne!(id(&p), first, "a rebuilt catalog has a new id");
     }
 }

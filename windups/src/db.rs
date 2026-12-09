@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/015_unresolved_reasons_from_enum.sql"),
     include_str!("../schema/016_unresolved_raw_reason.sql"),
     include_str!("../schema/017_larry_hashes.sql"),
+    include_str!("../schema/018_catalog_id.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with

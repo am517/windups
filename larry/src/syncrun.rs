@@ -4,6 +4,7 @@
 //! path). `--all` sends everything again; a repeat is harmless because the receiver upserts.
 use crate::store::Store;
 use crate::sync::{self, HashSyncReport, SyncCfg};
+use rusqlite::OptionalExtension;
 use windups::base::sync::SyncTarget;
 
 /// Files with hashes that `target` has not acknowledged in their current state, oldest first.
@@ -52,9 +53,47 @@ pub fn run(
     all: bool,
 ) -> Result<HashSyncReport, String> {
     let ids = pending(store, name, all)?;
-    let r = sync::sync_files_with(store, target, &ids, cfg)?;
+    let mut r = sync::sync_files_with(store, target, &ids, cfg)?;
     mark_synced(store, name, &r.acked)?;
+    let complete = r.unreachable.is_none() && r.refused.is_empty() && r.too_big.is_empty();
+    if let Some(id) = r.peer_catalog_id.clone() {
+        let known = known_catalog(store, name)?;
+        let changed = known.as_deref().is_some_and(|k| k != id);
+        r.rebuilt_hint = (changed || r.peer_says_rebuilt) && !all;
+        // Remember the id after a first sync, or after a full resend that finished.
+        if (known.is_none() && !r.peer_says_rebuilt) || (all && complete) {
+            remember_catalog(store, name, &id)?;
+        }
+    } else {
+        r.rebuilt_hint = r.peer_says_rebuilt && !all;
+    }
     Ok(r)
+}
+
+/// The catalog id `target` had when Larry last synced to it fully (or first).
+pub fn known_catalog(store: &mut Store, target: &str) -> Result<Option<String>, String> {
+    store
+        .conn()
+        .query_row(
+            "SELECT catalog_id FROM peer_catalog WHERE target = ?1",
+            [target],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+}
+
+/// Records the catalog id of `target`.
+pub fn remember_catalog(store: &mut Store, target: &str, id: &str) -> Result<(), String> {
+    store
+        .conn()
+        .execute(
+            "INSERT INTO peer_catalog(target, catalog_id, seen_at) VALUES (?1, ?2, strftime('%s','now'))
+             ON CONFLICT(target) DO UPDATE SET catalog_id = excluded.catalog_id, seen_at = excluded.seen_at",
+            [target, id],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Plain report lines.
@@ -77,6 +116,9 @@ pub fn lines(r: &HashSyncReport, pending: usize, name: &str, dry_run: bool) -> S
         ));
     }
     s.push('\n');
+    if r.rebuilt_hint {
+        s.push_str(&format!("   {}\n", REBUILT_LINE));
+    }
     for (p, why) in &r.refused {
         s.push_str(&format!("   refused  {p}: {why}\n"));
     }
@@ -92,6 +134,9 @@ pub fn lines(r: &HashSyncReport, pending: usize, name: &str, dry_run: bool) -> S
     }
     s
 }
+
+/// The hint printed when Daniel's catalog looks rebuilt.
+pub const REBUILT_LINE: &str = "catalog rebuilt: run larry sync --all";
 
 /// Usage line for the command.
 pub const USAGE: &str = "usage: larry sync [--all] [--dry-run]";
@@ -170,12 +215,11 @@ pub fn then_sync(cfg: &crate::Config) {
     let Ok(n) = pending(&mut store, &name, false) else {
         return;
     };
-    if n.is_empty() {
-        return;
-    }
     let mut target = socket_target(s);
+    // With nothing pending the hello is still asked, to hear whether Daniel's catalog was rebuilt.
     if let Ok(r) = run(&mut store, &mut target, &name, s, false)
         && r.unreachable.is_none()
+        && (!n.is_empty() || r.rebuilt_hint || !r.refused.is_empty())
     {
         print!("{}", lines(&r, n.len(), &name, false));
     }

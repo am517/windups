@@ -41,6 +41,14 @@ pub struct Capabilities {
     pub fields: Vec<String>,
     /// Reason codes this catalog knows. Informational: an unknown code is still stored.
     pub reasons: Vec<String>,
+    /// Optional hint from the receiver: its catalog was rebuilt or holds no Larry hashes, so
+    /// `larry sync --all` is needed. Absent when there is nothing to say; older peers ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_rebuilt: Option<bool>,
+    /// Optional id of the receiver's catalog, fixed when it was created. A different id than the
+    /// one last synced to also means a rebuilt catalog. Older peers ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_id: Option<String>,
 }
 
 /// Optional top-level keys a current receiver supports.
@@ -83,6 +91,7 @@ pub fn local(schema: i64, reasons: Vec<String>) -> Capabilities {
         schema,
         fields,
         reasons,
+        ..Default::default()
     }
 }
 
@@ -215,6 +224,7 @@ mod tests {
                 "entry.title".into(),
             ],
             reasons: vec![],
+            ..Default::default()
         };
         let (out, dropped) = trim(&sample(), Some(&peer)).unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();

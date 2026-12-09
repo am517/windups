@@ -4,6 +4,7 @@
 //! Walter. Windups hand entries to Daniel; only Daniel writes them.
 pub mod alert;
 pub mod catalog;
+pub mod catalog_id;
 pub mod chunk_vectors;
 pub mod config;
 pub mod connected;

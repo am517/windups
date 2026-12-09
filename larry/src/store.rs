@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/004_band_spaces.sql"),
     include_str!("../schema/005_sync_extras.sql"),
     include_str!("../schema/006_synced.sql"),
+    include_str!("../schema/007_peer_catalog.sql"),
 ];
 
 /// Settings for Larry's store (`[store]` in larry.toml).
@@ -381,7 +382,7 @@ mod tests {
         let f = d.path().join("a.bin");
         std::fs::write(&f, b"hello").unwrap();
         let mut s = Store::open(&d.path().join("larry.db"), 5).unwrap();
-        assert_eq!(s.version().unwrap(), 6);
+        assert_eq!(s.version().unwrap(), 7);
         let hs = [
             rec(HashKind::Exact, "blake3", "b3:aa"),
             rec(HashKind::Perceptual, "dhash", "00ff"),

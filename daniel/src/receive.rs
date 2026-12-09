@@ -33,6 +33,14 @@ pub fn capabilities(store: &Store) -> windups::base::handshake::Capabilities {
     caps.fields.extend(crate::hashes::capability_fields());
     caps.fields.sort();
     caps.fields.dedup();
+    // Optional, for Larry: the catalog id, and whether Daniel holds no Larry hashes.
+    if let Ok(db) = crate::store::db_path(store.store)
+        && let Ok(c) = windups::db::open(&db)
+    {
+        let (id, empty) = crate::catalog_id::report(&c);
+        caps.catalog_id = id;
+        caps.catalog_rebuilt = empty.then_some(true);
+    }
     caps
 }
 

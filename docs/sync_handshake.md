@@ -19,7 +19,7 @@ A receiver that knows `hello` answers with its protocol version, its catalog sch
   "v": 1,
   "hello": {
     "protocol": 1,
-    "schema": 16,
+    "schema": 18,
     "fields": ["handoff.file", "handoff.entry", "handoff.from", "entry.title", "entry.*"],
     "reasons": ["no_match", "year_mismatch", "other"]
   }
@@ -77,3 +77,21 @@ Daniel's hello lists `file.path`, `file.size`, `file.mtime`, `file.kind`, one `h
 Daniel's rules, as for handoffs: a kind or a field it does not know is **stored, never refused**. Kinds are kept under the sender's own name in `larry_hashes.kind`, and unknown fields as JSON in `larry_files.extras` (schema v17). A record is refused only for invalid JSON or a missing `file.path`. Sending the same path again replaces that file's hashes, so a retry or a resend (`larry sync --all`) never duplicates.
 
 Larry remembers what each target acknowledged in its `synced` table (path plus the newest hash), so `larry sync` sends only files that are new or changed. Requests are cut by `[sync] batch_files` and `[sync] batch_bytes`; one record bigger than `[sync] max_record_bytes` (Daniel's frame limit) is skipped and named in the report. Costs: `docs/larry_benchmarks.md`.
+
+## Catalog rebuilt (`larry sync --all` stays manual)
+
+A rebuilt Daniel catalog (media.db deleted and made again) has lost Larry's hashes, while Larry still records them as sent. Daniel reports this in two places, and never asks Larry himself:
+
+- **`daniel status`** adds the line `catalog rebuilt: run larry sync --all` when Daniel holds no Larry hashes (`larry_files` is empty). The JSON form adds `"catalog_rebuilt": true` and `"hint"`. Status stays read-only.
+- **The hello reply** may carry two optional fields inside `hello`:
+  - `catalog_id`: an id fixed when the catalog was created (schema v18, kept in `windup_state`). A rebuilt catalog gets a new id.
+  - `catalog_rebuilt`: `true` when Daniel holds no Larry hashes.
+
+```json
+{"v":1,"hello":{"protocol":1,"schema":18,"fields":["…"],"reasons":["…"],"catalog_id":"3f9a…","catalog_rebuilt":true}}
+```
+
+Larry remembers the catalog id he last synced to (his `peer_catalog` table, schema v7). He prints the same line `   catalog rebuilt: run larry sync --all` in the `larry sync` report when Daniel says so, or when the id differs from the remembered one. The remembered id is updated after a first sync, or after a `larry sync --all` that finished, so the hint stays until the resend is done. The opt-in background job (`full-pass --then-sync`) asks hello even when nothing is pending, so it prints the hint too.
+
+Older peers are safe: a hello without these fields never makes Larry hint, and a sender that does not know the fields ignores them (unknown JSON keys are skipped).
+

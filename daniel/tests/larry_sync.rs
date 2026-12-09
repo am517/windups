@@ -168,3 +168,90 @@ fn no_daniel_leaves_everything_pending_for_the_next_run() {
     .unwrap();
     assert_eq!(r.sent, 2);
 }
+
+/// Daniel on a socket whose catalog can be swapped for a fresh one (a rebuild).
+struct Swappable {
+    db: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+fn serve_swappable(dir: &Path) -> (std::path::PathBuf, Swappable) {
+    let sock = dir.join("swap.sock");
+    let l = daniel::serve::bind(&sock).unwrap();
+    let db = std::sync::Arc::new(std::sync::Mutex::new(
+        dir.join("m1.db").to_string_lossy().into_owned(),
+    ));
+    let d2 = db.clone();
+    std::thread::spawn(move || {
+        while let Ok((mut s, _)) = l.accept() {
+            let cfg = StoreCfg {
+                enabled: true,
+                database: d2.lock().unwrap().clone(),
+                busy_timeout_secs: 1,
+                ..Default::default()
+            };
+            let store = Store::new(&cfg);
+            let mut h = |recs: &[(&str, &str)]| daniel::receive::receive_batch(&store, recs);
+            let mut hello = || daniel::receive::capabilities(&store);
+            let _ =
+                windups::base::wire::answer_with_hello(&mut s, 1 << 20, &mut h, Some(&mut hello));
+        }
+    });
+    (sock, Swappable { db })
+}
+
+fn daniel_rows(db: &str) -> i64 {
+    let c = windups::db::open(Path::new(db)).unwrap();
+    c.query_row("SELECT count(*) FROM larry_files", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_rebuilt_daniel_catalog_is_reported_and_all_clears_it() {
+    let d = tempfile::tempdir().unwrap();
+    let mut a = larry_with_files(d.path());
+    let (sock, sw) = serve_swappable(d.path());
+    let cfg = SyncCfg::default();
+    // Daniel has no Larry hashes yet: the hint shows.
+    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
+    assert!(r.rebuilt_hint && r.sent == 2, "{r:?}");
+    assert!(
+        syncrun::lines(&r, 2, "daniel", false).contains("catalog rebuilt: run larry sync --all")
+    );
+    // Second run: same catalog id, Daniel now holds the files: no hint.
+    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
+    assert!(!r.rebuilt_hint && r.sent == 0, "{r:?}");
+
+    // Daniel's catalog is rebuilt: a new, empty media.db. Larry has nothing pending.
+    let m2 = d.path().join("m2.db").to_string_lossy().into_owned();
+    *sw.db.lock().unwrap() = m2.clone();
+    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
+    assert!(r.rebuilt_hint && r.sent == 0, "{r:?}");
+    assert_eq!(daniel_rows(&m2), 0);
+    // The hint stays until a full resend.
+    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
+    assert!(r.rebuilt_hint, "{r:?}");
+    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, true).unwrap();
+    assert!(!r.rebuilt_hint && r.sent == 2, "{r:?}");
+    assert_eq!(daniel_rows(&m2), 2);
+    let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, false).unwrap();
+    assert!(!r.rebuilt_hint, "{r:?}");
+}
+
+#[test]
+fn an_older_daniel_without_the_new_hello_fields_never_hints() {
+    let d = tempfile::tempdir().unwrap();
+    let mut a = larry_with_files(d.path());
+    // A hello that lists kinds but has no catalog id and no rebuilt flag.
+    let caps = larry::sync::local_capabilities(16);
+    assert!(caps.catalog_id.is_none() && caps.catalog_rebuilt.is_none());
+    let sock = serve(d.path(), Some(Some(caps)));
+    let cfg = SyncCfg::default();
+    for all in [false, true] {
+        let r = syncrun::run(&mut a, &mut target(&sock), "daniel", &cfg, all).unwrap();
+        assert!(!r.rebuilt_hint, "{r:?}");
+    }
+    // And an older Larry reading a newer hello ignores the extra fields.
+    let newer = r#"{"protocol":1,"schema":18,"fields":[],"reasons":[],"catalog_id":"ab12","catalog_rebuilt":true,"future":1}"#;
+    let c: windups::base::handshake::Capabilities = serde_json::from_str(newer).unwrap();
+    assert_eq!(c.catalog_id.as_deref(), Some("ab12"));
+}
