@@ -10,6 +10,7 @@ pub mod cli;
 pub mod fingerprint;
 pub mod hash;
 pub mod image;
+pub mod index;
 pub mod kinds;
 pub mod lookalike;
 pub mod media;
