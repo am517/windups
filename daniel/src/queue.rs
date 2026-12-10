@@ -112,6 +112,26 @@ pub fn complete(
     routing::route(tasks_db, file_id, &update, known, Some(id), max_chain)
 }
 
+/// After a windup rewrote a file in place (Lauren's tags), its size, mtime and content hash
+/// change: Daniel refreshes them on the same row, so it is never taken for a new file. `hash` is
+/// the new content hash when the writer knows it; otherwise the stale one is cleared for Larry to
+/// hash again.
+pub fn refresh(media: &Connection, file_id: i64, hash: Option<&str>) -> Result<(), String> {
+    let path: String = media
+        .query_row("SELECT path FROM files WHERE id = ?1", [file_id], |r| {
+            r.get(0)
+        })
+        .map_err(|e| format!("file {file_id}: {e}"))?;
+    let (size, mtime) = stat(Path::new(&path)).map_or((None, None), |(s, m)| (Some(s), Some(m)));
+    media
+        .execute(
+            "UPDATE files SET size = ?1, mtime = ?2, hash = ?3 WHERE id = ?4",
+            params![size, mtime, hash, file_id],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

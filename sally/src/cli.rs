@@ -267,7 +267,7 @@ fn sort(a: &Args, cfg: &Config) -> Result<(String, i32), String> {
             Ok(()) => {
                 planned.insert(to.clone());
                 if a.apply {
-                    apply_one(&c, e, &to, &why, &log, &run)
+                    apply_one(&c, e, &to, &why, &log, &run, cfg)
                 } else {
                     outcome(
                         &e.path,
@@ -347,7 +347,21 @@ fn check(
 }
 
 /// Moves one file, updates Daniel's record and logs the move.
-fn apply_one(c: &Connection, e: &Entry, to: &Path, why: &str, log: &Path, run: &str) -> Outcome {
+fn apply_one(
+    c: &Connection,
+    e: &Entry,
+    to: &Path,
+    why: &str,
+    log: &Path,
+    run: &str,
+    cfg: &Config,
+) -> Outcome {
+    let wait = std::time::Duration::from_secs(cfg.safety.lock_wait_secs);
+    let stale = std::time::Duration::from_secs(cfg.safety.lock_stale_secs);
+    let _lock = match windups::base::filelock::acquire(&e.path, "sally", wait, stale) {
+        Ok(l) => l,
+        Err(m) => return outcome(&e.path, "skipped", m),
+    };
     let how = match mover::move_file(&e.path, to) {
         Ok(h) => h,
         Err(m) => return outcome(&e.path, "failed", m),

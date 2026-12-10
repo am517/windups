@@ -72,6 +72,10 @@ pub struct Daniel {
 pub struct Safety {
     /// Folders never written in.
     pub read_only: Vec<String>,
+    /// Seconds to wait for another windup's lock on a file.
+    pub lock_wait_secs: u64,
+    /// Seconds after which a leftover lock counts as stale.
+    pub lock_stale_secs: u64,
 }
 
 impl Config {

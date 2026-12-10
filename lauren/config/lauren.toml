@@ -35,3 +35,7 @@ media = ""
 [safety]
 # Folders Lauren never writes in (read-only trees, docs/daniel_spec.md `9).
 read_only = []
+# While writing, Lauren holds a hidden lock file beside the file (Sally waits for it). How long she
+# waits for someone else's lock, and when a leftover lock (a crash) counts as stale, in seconds.
+lock_wait_secs = 30
+lock_stale_secs = 3600

@@ -218,6 +218,12 @@ fn one(
     if !e.path.exists() {
         return Outcome::new(&e.path, "failed", "the file is missing".into());
     }
+    let wait = std::time::Duration::from_secs(cfg.safety.lock_wait_secs);
+    let stale = std::time::Duration::from_secs(cfg.safety.lock_stale_secs);
+    let _lock = match windups::base::filelock::acquire(&e.path, "lauren", wait, stale) {
+        Ok(l) => l,
+        Err(why) => return Outcome::new(&e.path, "skipped", why),
+    };
     let mut failed: Vec<(&str, String)> = Vec::new();
     let image = if wants_art {
         art::obtain(&e.poster, &cfg.art).unwrap_or_else(|why| {
@@ -253,6 +259,9 @@ fn one(
     }
     if let Err(why) = entries::mark_tagged(c, e.file_id) {
         failed.push(("tagged stamp in Daniel's record", why));
+    }
+    if let Err(why) = daniel::queue::refresh(c, e.file_id, None) {
+        failed.push(("new size and date in Daniel's record", why));
     }
     let status = if failed.is_empty() {
         "written"

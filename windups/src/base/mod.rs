@@ -26,6 +26,7 @@ pub mod config;
 pub mod diag_codes;
 pub mod diagnostics;
 pub mod events;
+pub mod filelock;
 pub mod flags;
 pub mod handshake;
 pub mod help;

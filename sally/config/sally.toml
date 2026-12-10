@@ -23,3 +23,7 @@ media = ""
 [safety]
 # Folders Sally never moves files out of or into (read-only trees).
 read_only = []
+# While moving, Sally holds a hidden lock file beside the file (and waits for Lauren's). How long
+# she waits for someone else's lock, and when a leftover lock (a crash) counts as stale, in seconds.
+lock_wait_secs = 30
+lock_stale_secs = 3600

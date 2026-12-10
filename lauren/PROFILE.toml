@@ -10,7 +10,3 @@ command = "lauren -h -j"
 [[success_checks]]
 check = "tags and art written into a file come from the database, not a fresh guess"
 test = "lauren/src/plan.rs::an_episode_gets_show_season_and_episode_and_no_empty_tags"
-
-[[success_checks]]
-check = "Jack's own tagging still works as a fallback when Lauren is not installed"
-test = "lauren/src/plan.rs::an_episode_gets_show_season_and_episode_and_no_empty_tags"  # OPEN: Jack no longer tags files (#25), so this check is obsolete; pending the owner's call
