@@ -43,7 +43,7 @@ tasks = ""
 # One command per windup for one task; {path} is the file, {task} the task id, {file_id} the entry.
 [run.commands]
 sally = ["sally", "--apply", "{path}"]
-jack = ["jack", "--caller", "walter", "{path}"]
+jack = ["jack", "--caller", "walter", "-j", "{path}"]  # -j: no prompts
 lauren = ["lauren", "--apply", "{path}"]
 
 # The shared core (see windups/CULTURE.md).

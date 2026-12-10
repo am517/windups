@@ -9,7 +9,7 @@ Drafted Nov 20, 2026 by Grok Bot. Every name and role is taken from the repo's n
 | Oliver | Matchmaker: breaks requests down and decides which windups team up; tells windups where the database and LLM windups are; asks Ben to fetch a missing windup; revokes compromised keys and runs the 90-day key rotation (identity_and_security.md) | Friendly | stub | 17 |
 | Margaret | Directory of windups and their capabilities | Matchmaker | stub | 16 |
 | Daniel | Record keeper: owns the shared catalog (media.db), its schema and all writes to it | Meticulous | active | 2 |
-| Walter | Auditor: reads every windup's DB read-only and sends windups back to fix gaps, unsynced records and stale backups | Data Fiend | active | 11 |
+| Walter | Auditor and queue runner (walter run drains Daniel's ready tasks): reads every windup's DB read-only and sends windups back to fix gaps, unsynced records and stale backups | Data Fiend | active | 11 |
 | Sammy | Shared LLM thinking service: critical thinking, talking with other windups, answering a person's direct requests | Smart | stub | 12 |
 | George | Backup windup: receives each windup's checked snapshots and is in charge of organizing and caring for backups, stored outside the windup folders | TBD | not created | TBD |
 
@@ -26,7 +26,7 @@ Drafted Nov 20, 2026 by Grok Bot. Every name and role is taken from the repo's n
 |---|---|---|---|---|
 | Jack | Gets metadata (facts only) for a media file; keeps it in jack.db and syncs to Daniel | Curiosity | active | 1 |
 | Lauren | Writes tags and embeds art from the database; gets Jack's file-editing code later | Artistic | active | 3 |
-| Suzan | Writes pending changes to the file; at most one open task per entry | Persistent | active | 4 |
+| Suzan | Intake: watches folders and registers new files with Daniel | Persistent | active | 4 |
 | Mary | Short summaries of entries; runs before Tom, never blocks Larry | Articulate | stub | 5 |
 | Kate | Image conversion: JPEG to embed, JPEG XL to archive | Utilitarian | stub | 6 |
 | Tom | Vectors/embeddings for meaning search | Analytical | stub | 7 |
@@ -34,7 +34,7 @@ Drafted Nov 20, 2026 by Grok Bot. Every name and role is taken from the repo's n
 | Julie | Verifies entries against evidence; calls Sammy for judgment | Skeptical | stub | 9 |
 | Ruth | APA 7 work reference and work key | Academic | active (library) | — |
 | Steve | Searches the database (genres, people, dates, full text, meaning) | Eager | stub | 13 |
-| Sally | Organizes files (rename, move, sort); per her profile, takes over Jack's sorting | Orderly | stub | 14 |
+| Sally | Owns file management: rules-based sorting, fallback, undo | Orderly | active | 14 |
 | Tammy | Retired 2026-12-09: no workflow windup; Daniel's tasks and Walter route the work | Media Buff | retired | — |
 | George | Backups: owns backups and checked snapshots, outside the windup folders (#28, unmerged) | Wily | proposed | — |
 | Charles | Downloads material on demand, only with an outstanding warrant; Daniel ingests first (PROPOSED, `docs/charles_spec.md`) | TBD | proposed | — |

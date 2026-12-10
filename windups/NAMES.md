@@ -54,17 +54,17 @@ Every windup follows the society rules in [`CULTURE.md`](CULTURE.md), whatever i
 | Jack | fetches and verifies metadata for a file, keeps it in jack.db and syncs it to Daniel | Curiosity | active | 1 | 2026-10-28 |
 | Daniel | record keeper: owns the shared catalog (media.db), its schema and all writes to it; windups sync their records to him | Meticulous | active | 2 | 2026-10-28 |
 | Lauren | writes tags and embeds art from the database | Artistic | active | 3 | 2026-11-05 |
-| Suzan | write-to-file; at most one open task per entry | Persistent | active | 4 | 2026-11-05 |
+| Suzan | intake: watches folders and registers new files with Daniel (suzan add) | Persistent | active | 4 | 2026-11-05 |
 | Mary | summaries; runs before Tom only, never blocks Larry | Articulate | stub | 5 | 2026-10-28 |
 | Kate | image conversion: JPEG to embed, JPEG XL to archive | Utilitarian | stub | 6 | 2026-10-28 |
 | Tom | vectors/embeddings for meaning search | Analytical | stub | 7 | 2026-10-28 |
 | Larry | hashing: exact BLAKE3 (partial first, full later) and perceptual | Exacting | active | 8 | 2026-10-28 |
 | Julie | verification against evidence; calls Sammy when judgment is needed | Skeptical | stub | 9 | 2026-10-28 |
 | John | device group: pair, list and remove devices, keys, trust | Guarded | stub | 10 | 2026-11-05 |
-| Walter | auditor: reads every windup's DB (read-only), finds gaps, unsynced records, stale backups and unfinished tasks, and sends the right windup back to fix them; keeps no full duplicate archive | Data Fiend | active | 11 | 2026-10-28 |
+| Walter | auditor and queue runner: runs the windups whose tasks in Daniel's queue are ready (walter run); reads every windup's DB (read-only), finds gaps, unsynced records, stale backups and unfinished tasks, and sends the right windup back to fix them; keeps no full duplicate archive | Data Fiend | active | 11 | 2026-10-28 |
 | Sammy | shared LLM thinking service (local or remote models) | Smart | stub | 12 | 2026-10-28 |
 | Steve | search the database | Eager | stub | 13 | 2026-11-05 |
-| Sally | organizes files (rename, move, sort) | Orderly | stub | 14 | 2026-11-05 |
+| Sally | owns file management: rules-based sorting, fallback, undo | Orderly | active | 14 | 2026-11-05 |
 | Margaret | directory of windups and their capabilities | Matchmaker | stub | 16 | 2026-10-28 |
 | Oliver | matchmaker; asks Ben to fetch and install a missing windup | Friendly | stub | 17 | 2026-10-28 |
 | Flora | user-facing talker and receptionist | Kindness | stub | 18 | 2026-11-05 |

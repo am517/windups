@@ -24,26 +24,20 @@ Global only (base spec). Her own commands: **I don't know**.
 4. **Originals**: back up the file (or its tag block) before writing, or rely on George's snapshots (which cover DBs, not media)?
 
 
-## 5. Built (Dec 9, 2026): usage
+## 5. Built (Dec 9, 2026): redesigned as intake
 
-Suzan reads Daniel's media.db through `daniel::entries` and moves each file into the library. Code:
-`suzan/src/{cli,config,layout,mover,undo,task}.rs`; settings: `suzan/config/suzan.toml`. Details:
-`suzan/README.md`.
+**Redesign (Dec 9, 2026, approved by Adam).** Suzan is intake. Moving and undo went to Sally
+(`sally/README.md`); Tammy is retired. Daniel owns a tasks queue and decides who acts next; Walter
+runs the ready tasks. Suzan's old "write pending changes" role and the one-open-Suzan-task rule are
+superseded by: at most one open task per windup per entry (`daniel/schema/tasks_003.sql`).
 
-```zsh
-suzan <folder>          # dry run (default): where each file would go
-suzan --apply <folder>  # move
-suzan undo [--run ID] [--apply]   # reverse a run from the undo log
-```
-
-- Root `~/Windups Library`; patterns per kind in `[layout]` (movie, episode, other, unidentified).
-  Unidentified files go to `Unsorted/{filename}` so they are still ingested and can be reviewed.
-- Never overwrites: an existing target, or a path Daniel already records, is skipped and reported.
-- Tasks: each applied move opens a Suzan task in Daniel's tasks database, logs and settles it (or marks
-  it failed). `daniel/schema/tasks_002.sql` adds a partial unique index: at most one open Suzan task
-  per entry.
-- After a move Daniel's `files.path` is updated; if that fails the file is moved back.
-- Undo log: JSON Lines, one `move` line per move and one `undo` line per reversal; default
-  `undo.jsonl` in Suzan's folder.
-- Coding Bot decided, pending Adam's review: the default root and patterns; unidentified files are
-  moved to Unsorted; a dry run opens no task.
+- `suzan add PATH...` and `suzan watch [--once]`; code `suzan/src/{cli,config,intake}.rs`, settings
+  `suzan/config/suzan.toml` (`[watch]`: folders, stable_secs, poll_secs, max_wait_secs, ignore).
+- She registers a file with Daniel by path and name only, after its size and mtime hold still for
+  `stable_secs`; `.part`, `.crdownload` and temp files are ignored; a known path is left alone.
+- Daniel's routing (`daniel/src/routing.rs`): a new file gets a Sally task (move to the fallback) and a
+  Jack task blocked by it; when Jack finishes well, Lauren writes tags and Sally sorts (blocked by
+  Lauren); when Jack's information is weak, Sally sorts as best she can.
+- Coding Bot decided, pending Adam's review: the ignore list and timings; Suzan opens no tasks of her
+  own and never touches the file.
+- Open question 2 (Suzan vs Sally) is answered: Sally owns all file work, Suzan only registers.

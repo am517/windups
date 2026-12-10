@@ -22,12 +22,12 @@ piping; efficiency above all; a record (chain of custody) so tasks never get los
 2. **Ledger (chain of custody).** Tables in media.db:
    - `tasks(id, parent_id, root_id, from_windup, to_windup, capability, input_json, status, output_json, error, created_at, updated_at)`
    - `events(id, task_id, windup, at, kind, detail)`, append-only (created, started, delegated, done, failed).
-   Every call is a task row; sub-calls get `parent_id`, so a Tammy ingest is one tree you can read
+   Every call is a task row; sub-calls get `parent_id`, so one ingest is one tree you can read
    end to end ("who did what to this file, when, and why").
 3. **Call.** The caller inserts the task and runs `<windup> --task <id> --db <path>`; the callee
    reads the input from the row, writes output and status, exits. Big data (art, metadata) is
    already in media.db, so tasks carry ids, not payloads: cheap.
-4. **Asynchronous later.** The same rows work as a queue: Tammy can queue tasks and a windup can
+4. **Asynchronous later.** The same rows work as a queue: Daniel queues tasks (Tammy is retired) and a windup can
    run as `--serve` to claim pending ones. No broker until measurements say we need one.
 5. **Shared crate.** `windups` (in this repo) provides the registry, ledger and schema migrations,
    so every windup talks the same way.

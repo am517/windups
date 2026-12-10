@@ -33,7 +33,7 @@ Start from Jack's old `tagger.rs` / `art.rs` (in git history), one job per file:
 3. **Which tags**: Jack's old set (title, year, ids, content rating, cover) or a new list?
 4. **Other tools**: exiftool is her front end. Does she still use mkvpropedit for MKV (exiftool can't write Matroska), and AtomicParsley at all?
 5. **Formats**: MP4 and MKV only to start?
-6. **Who calls her, and when**: after Daniel stores an entry, by Tammy, or only on a person's request?
+6. **Who calls her, and when**: after Daniel stores an entry (Daniel routes a Lauren task once Jack's information is good; Walter runs it), or on a person's request.
 7. **Undo**: restoring a wrong write is wanted when the pre-write state exists (Nov 27). Does she save a file's existing tags (and art) before each write, and where: her own DB, a sidecar, or Daniel? Without that, the only repair is to clear the tags and re-tag from the identity.
 8. **Read-only trees in config**: how is a tree marked read-only? A list of paths in her config, or a flag Daniel keeps per catalog?
 

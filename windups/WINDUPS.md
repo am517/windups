@@ -13,17 +13,17 @@ orchestrates others. This file is the contract. Anything shared lives in this re
 - **Jack**: fetches and verifies metadata for a file, keeps it in his own `jack.db` and syncs it to Daniel.
 - **Daniel**: the record keeper; owns the shared catalog (media.db), its schema and all writes to it. Receives synced records (`daniel::receive`, or `daniel ingest`), asks Larry and Ruth, stores.
 - **Lauren**: writes tags and embeds art from the database (takes over from Jack; Jack keeps a fallback).
-- **Suzan**: write-to-file; at most one open Suzan task per entry.
+- **Suzan**: intake; watches folders and registers new files with Daniel by path (suzan add).
 - **Mary**: summaries (before Tom only; never blocks Larry).
 - **Kate**: image conversion (JPEG to embed, JPEG XL to archive).
 - **Tom**: vectors/embeddings for meaning search.
 - **Larry**: hashing: exact BLAKE3 (partial first, full later) and the perceptual fingerprint.
 - **Julie**: verification against evidence; calls Sammy when judgment is needed.
 - **John**: device group (pair, list and remove, keys, trust); comes just before Walter.
-- **Walter**: the auditor; reads every windup's DB (read-only), finds gaps, unsynced records, stale backups and unfinished tasks, and sends the right windup back to fix them; keeps no full duplicate archive. Called by windups, then exits.
+- **Walter**: the auditor and queue runner (walter run runs the windups whose tasks in Daniel's queue are ready, a few at a time); reads every windup's DB (read-only), finds gaps, unsynced records, stale backups and unfinished tasks, and sends the right windup back to fix them; keeps no full duplicate archive. Called by windups, then exits.
 - **Sammy**: the shared LLM thinking service (local or remote models); judgment when evidence alone can't decide.
 - **Steve**: search the database.
-- **Sally**: organizes files (rename, move, sort).
+- **Sally**: owns file management: rules-based sorting (first match wins), a fallback, never overwrites, undo.
 - **Tammy**: retired (2026-12-09); windups trigger each other through Daniel's tasks and Walter.
 - **Margaret**: directory of windups and their capabilities (PATH + `--capabilities` is enough until she is needed).
 - **Oliver**: matchmaker; breaks requests down and teams windups up; when a windup is missing, asks Ben to fetch and install it.
@@ -44,7 +44,7 @@ Every named windup has a crate. The name registry is [`NAMES.md`](NAMES.md).
 | Jack | fetches and verifies metadata for a file, keeps it in jack.db and syncs it to Daniel | building | 1 |
 | Daniel | record keeper: owns the shared catalog, its schema and all writes; receives synced records (library call, or `daniel ingest`) | own crate (real store + ingest CLI) | 2 |
 | Lauren | writes tags and embeds art from the database (takes over from Jack; Jack keeps a fallback) | stub crate | 3 |
-| Suzan | write-to-file; at most one open Suzan task per entry | stub crate | 4 |
+| Suzan | intake: watches folders, registers new files with Daniel | working | 4 |
 | Mary | summaries; runs before Tom only, never blocks Larry | stub crate | 5 |
 | Kate | image conversion: JPEG to embed, JPEG XL to archive | stub crate | 6 |
 | Tom | vectors/embeddings for meaning search | stub crate | 7 |
@@ -54,7 +54,7 @@ Every named windup has a crate. The name registry is [`NAMES.md`](NAMES.md).
 | Walter | auditor: reads every windup's DB, finds what is missing or stale, sends the right windup back | working | 11 |
 | Sammy | shared LLM thinking service (local or remote models); judgment when evidence alone can't decide | stub crate | 12 |
 | Steve | search the database (genres, people, dates, full text, meaning; graph later) | stub crate | 13 |
-| Sally | organizes files (rename, move, sort); takes over Jack's built-in sorting (Jack keeps a fallback) | stub crate | 14 |
+| Sally | owns file management: rules-based sorting, fallback, undo | working | 14 |
 | Margaret | directory: knows every windup and its capabilities, points callers to the right one | stub crate | 16 |
 | Oliver | matchmaker: breaks down messy requests, teams windups up; when a windup is missing, asks Ben to fetch and install it | stub crate | 17 |
 | Flora | user-facing talker (terminal, GUI app, OS assistant) and receptionist: understands via Sammy, asks Margaret who can help, hands off via Oliver, reports back; a personality LoRA matters | stub crate | 18 |
