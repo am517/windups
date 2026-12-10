@@ -1,34 +1,22 @@
-# Suzan's config: where files go in the library, and where her undo log is kept.
-# Every setting and its default. Your own config.toml (in Suzan's folder, or --config PATH)
-# needs only what you change.
+# Suzan's config: the folders she watches for new files, how long a file must stop growing
+# before she registers it, and which names she ignores. Every setting and its default. Your own
+# config.toml (in Suzan's folder, or --config PATH) needs only what you change.
 
-[library]
-# The library folder everything is moved into (same default on macOS and Linux).
-root = "~/Windups Library"
-
-[layout]
-# Where each kind of file goes under the root. Placeholders: {title} {year} {show} {season}
-# {episode} {kind} {ext} {filename} (the original name) {stem} (the original name without its
-# extension); {season:02} and {episode:02} pad with zeros. A missing value is left out, along
-# with empty brackets around it. Characters a disk can't take (/ \ : * ? " < > |) are replaced.
-movie = "Movies/{title} ({year})/{title} ({year}).{ext}"
-episode = "TV/{show}/Season {season:02}/{show} - S{season:02}E{episode:02} - {title}.{ext}"
-# Anything else Daniel identified (music, a video, a show file...).
-other = "Other/{kind}/{title} ({year}).{ext}"
-# Files Jack could not identify yet still get ingested here, to be reviewed later.
-# Empty = leave them where they are.
-unidentified = "Unsorted/{filename}"
-
-[undo]
-# The undo log (JSON Lines, one line per move); empty = undo.jsonl in Suzan's folder.
-log = ""
+[watch]
+# Folders `suzan watch` looks in for new files (and their subfolders). Empty = none.
+folders = []
+# A file is registered only after its size and modification time stay the same this long.
+stable_secs = 5
+# How often `suzan watch` looks again, in seconds.
+poll_secs = 30
+# The longest `suzan add` waits for a file that keeps growing before leaving it for later.
+max_wait_secs = 600
+# File names Suzan never registers (* and ? match; case doesn't matter): partial downloads,
+# temp files, hidden files.
+ignore = ["*.part", "*.crdownload", "*.download", "*.partial", "*.tmp", "*.temp", "~*", ".*"]
 
 [daniel]
 # media.db; empty = the shared windups setting (~/.config/windups/windups.toml, database).
 media = ""
 # Daniel's operational tasks database; empty = Daniel's own setting (tasks.db in his folder).
 tasks = ""
-
-[safety]
-# Folders Suzan never moves files out of or into (read-only trees, docs/daniel_spec.md `9).
-read_only = []
