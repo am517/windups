@@ -1011,6 +1011,12 @@ dependencies = [
 name = "lauren"
 version = "0.1.0"
 dependencies = [
+ "daniel",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
  "windups",
 ]
 
@@ -1731,6 +1737,11 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "suzan"
 version = "0.1.0"
 dependencies = [
+ "daniel",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
  "windups",
 ]
 
@@ -1931,6 +1942,13 @@ dependencies = [
 name = "tammy"
 version = "0.1.0"
 dependencies = [
+ "daniel",
+ "lauren",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "suzan",
+ "tempfile",
  "windups",
 ]
 
