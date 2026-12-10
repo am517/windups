@@ -24,6 +24,8 @@ pub struct Config {
     pub connected: ConnectedCfg,
     /// Where the tasks database lives.
     pub tasks: TasksCfg,
+    /// Which sources and channels get their dates checked.
+    pub dates: DatesCfg,
     /// Sensitivity levels and each windup's clearance.
     pub sensitivity: SensitivityCfg,
 }
@@ -83,6 +85,40 @@ pub struct CatalogsCfg {
 pub struct RecordsCfg {
     /// Whether personal records may be ingested. Stays false until Daniel is final.
     pub ingest: bool,
+}
+
+/// Date-trust rules: which entries get a date-check task for the date windup.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(default)]
+pub struct DatesCfg {
+    /// What to do with an entry no rule matches: "check" or "trust".
+    pub default: String,
+    /// The rules, in priority order; the first match wins.
+    pub rules: Vec<DateRule>,
+}
+
+impl Default for DatesCfg {
+    fn default() -> Self {
+        Self {
+            default: "trust".into(),
+            rules: Vec::new(),
+        }
+    }
+}
+
+/// One date-trust rule. Conditions left out match anything (name patterns use * and ?,
+/// case-insensitive).
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(default)]
+pub struct DateRule {
+    /// A label for people.
+    pub name: String,
+    /// The site the entry came from (youtube, ...).
+    pub site: String,
+    /// The channel it came from.
+    pub channel: String,
+    /// "check" (the date windup looks into it) or "trust" (its stated dates stand).
+    pub verdict: String,
 }
 
 /// Operational tasks database, apart from the catalogs. Empty path = `tasks.db` in Daniel's folder.

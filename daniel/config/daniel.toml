@@ -61,6 +61,20 @@ personality = ""
 
 # Operational tasks (Suzan's actions, Julie's list, regeneration of low-confidence records),
 # apart from the catalogs. Empty path = tasks.db in Daniel's folder.
+# Date trust: which entries get a date-check task for the date windup (when it is installed; the
+# task waits until then). The first matching rule wins; no match uses the default. A rule's site
+# and channel are optional (* and ? match, case doesn't matter); verdict is "check" or "trust".
+[dates]
+default = "trust"
+# [[dates.rules]]
+# name = "archive channels"
+# channel = "*archive*"
+# verdict = "check"
+# [[dates.rules]]
+# name = "podcasts"
+# site = "podcast"
+# verdict = "trust"
+
 [tasks]
 path = ""
 # Longest chain of tasks one completion may lead to before routing stops (a loop guard).

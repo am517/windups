@@ -10,6 +10,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/tasks_001.sql"),
     include_str!("../schema/tasks_002.sql"),
     include_str!("../schema/tasks_003.sql"),
+    include_str!("../schema/tasks_004.sql"),
 ];
 
 fn err(e: rusqlite::Error) -> String {
@@ -60,6 +61,8 @@ pub struct NewTask<'a> {
     pub blocked_by: Option<i64>,
     /// The task whose completion led to this one.
     pub caused_by: Option<i64>,
+    /// A windup that must be installed before this task may run (Walter skips it until then).
+    pub needs_windup: Option<&'a str>,
 }
 
 /// Daniel records a planned action as pending.
@@ -69,8 +72,8 @@ pub fn queue(c: &Connection, t: &NewTask) -> Result<i64, String> {
     }
     c.execute(
         "INSERT INTO tasks(kind, assigned_to, action, catalog, record_id, dry_run, source, status,
-                           blocked_by, caused_by)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9)",
+                           blocked_by, caused_by, needs_windup)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10)",
         params![
             t.kind.trim(),
             t.assigned_to.trim(),
@@ -80,7 +83,8 @@ pub fn queue(c: &Connection, t: &NewTask) -> Result<i64, String> {
             t.dry_run as i64,
             t.source,
             t.blocked_by,
-            t.caused_by
+            t.caused_by,
+            t.needs_windup
         ],
     )
     .map_err(|e| match (t.catalog, t.record_id) {
@@ -130,9 +134,11 @@ pub struct Task {
     pub record_id: Option<i64>,
     /// When true, the assignee should not write anything.
     pub dry_run: bool,
+    /// A windup that must be installed before this task may run.
+    pub needs_windup: Option<String>,
 }
 
-const TASK_COLS: &str = "id, kind, assigned_to, action, catalog, record_id, dry_run";
+const TASK_COLS: &str = "id, kind, assigned_to, action, catalog, record_id, dry_run, needs_windup";
 
 fn task_row(r: &rusqlite::Row) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -143,6 +149,7 @@ fn task_row(r: &rusqlite::Row) -> rusqlite::Result<Task> {
         catalog: r.get(4)?,
         record_id: r.get(5)?,
         dry_run: r.get::<_, i64>(6)? != 0,
+        needs_windup: r.get(7)?,
     })
 }
 
@@ -264,6 +271,7 @@ pub fn queue_regeneration(
         &NewTask {
             blocked_by: None,
             caused_by: None,
+            needs_windup: None,
             kind: "regeneration",
             assigned_to: "tom",
             action,
@@ -296,6 +304,7 @@ mod tests {
             &NewTask {
                 blocked_by: None,
                 caused_by: None,
+                needs_windup: None,
                 kind: "suzan",
                 assigned_to: "suzan",
                 action: "move the file into the films folder",
@@ -328,6 +337,7 @@ mod tests {
             &NewTask {
                 blocked_by: None,
                 caused_by: None,
+                needs_windup: None,
                 kind: "suzan",
                 assigned_to: "suzan",
                 action: "rename",
@@ -342,6 +352,7 @@ mod tests {
         let one = NewTask {
             blocked_by: None,
             caused_by: None,
+            needs_windup: None,
             kind: "suzan",
             assigned_to: "suzan",
             action: "move",

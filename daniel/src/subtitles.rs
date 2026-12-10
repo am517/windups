@@ -88,6 +88,7 @@ pub fn call_for(
         &NewTask {
             blocked_by: None,
             caused_by: None,
+            needs_windup: None,
             kind: "subtitles",
             assigned_to: "olivia",
             action: "transcribe",
@@ -487,6 +488,7 @@ mod tests {
             &NewTask {
                 blocked_by: None,
                 caused_by: None,
+                needs_windup: None,
                 kind: "missing_subtitles",
                 assigned_to: "daniel",
                 action: "missing_subtitles",

@@ -73,6 +73,7 @@ pub fn report(paths: &Paths, dry_run: bool) -> Result<String, String> {
                 &NewTask {
                     blocked_by: None,
                     caused_by: None,
+                    needs_windup: None,
                     kind: "missing_subtitles",
                     assigned_to: "daniel",
                     action: "missing_subtitles",

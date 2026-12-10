@@ -28,6 +28,8 @@ pub enum Update<'a> {
 pub struct Known {
     /// The entry is identified well enough to tag (see [`crate::entries::RESOLVED`]).
     pub resolved: bool,
+    /// A date-trust rule says its dates need checking (see [`crate::dates::verdict`]).
+    pub date_check: bool,
 }
 
 /// One task the rules call for.
@@ -41,6 +43,8 @@ pub struct Step {
     pub action: &'static str,
     /// The index of an earlier step in the same plan that must finish first.
     pub after: Option<usize>,
+    /// The task waits until this windup is installed (Walter skips it until then).
+    pub needs_install: bool,
 }
 
 const fn step(windup: &'static str, kind: &'static str, action: &'static str) -> Step {
@@ -49,6 +53,7 @@ const fn step(windup: &'static str, kind: &'static str, action: &'static str) ->
         kind,
         action,
         after: None,
+        needs_install: false,
     }
 }
 
@@ -61,22 +66,24 @@ const fn step(windup: &'static str, kind: &'static str, action: &'static str) ->
 ///   finishing again) routes again.
 /// - Anything else: nothing more.
 pub fn plan(update: &Update, known: Known) -> Vec<Step> {
-    match update {
-        Update::Registered => vec![
-            step(
-                "sally",
-                "intake",
-                "move the new file to its fallback place until it is identified",
-            ),
-            Step {
-                after: Some(0),
-                ..step(
-                    "jack",
-                    "identify",
-                    "identify the file and send what you find to Daniel",
-                )
-            },
-        ],
+    let mut steps = match update {
+        Update::Registered => {
+            return vec![
+                step(
+                    "sally",
+                    "intake",
+                    "move the new file to its fallback place until it is identified",
+                ),
+                Step {
+                    after: Some(0),
+                    ..step(
+                        "jack",
+                        "identify",
+                        "identify the file and send what you find to Daniel",
+                    )
+                },
+            ];
+        }
         Update::Finished {
             windup: "jack",
             ok: true,
@@ -97,8 +104,38 @@ pub fn plan(update: &Update, known: Known) -> Vec<Step> {
                 "sort the file as best you can with what is known",
             )]
         }
-        _ => Vec::new(),
+        // The date windup found better dates: sort again.
+        Update::Finished {
+            windup: "date",
+            ok: true,
+        } => {
+            vec![step(
+                "sally",
+                "sort",
+                "sort the file again with the checked dates",
+            )]
+        }
+        _ => return Vec::new(),
+    };
+    if known.date_check
+        && matches!(
+            update,
+            Update::Finished {
+                windup: "jack",
+                ok: true
+            }
+        )
+    {
+        steps.push(Step {
+            needs_install: true,
+            ..step(
+                "date",
+                "date_check",
+                "determine the original production date and tell Daniel",
+            )
+        });
     }
+    steps
 }
 
 /// Applies [`plan`] for the entry `file_id` and returns the task ids (new or reused), in plan
@@ -149,6 +186,7 @@ pub fn route(
                     source: "daniel",
                     blocked_by,
                     caused_by,
+                    needs_windup: s.needs_install.then_some(s.windup),
                 },
             )?,
         };
@@ -198,13 +236,35 @@ mod tests {
             windup: "jack",
             ok: true,
         };
-        let ids = route(&c, 1, &jack, Known { resolved: true }, None, 8).unwrap();
+        let ids = route(
+            &c,
+            1,
+            &jack,
+            Known {
+                resolved: true,
+                ..Known::default()
+            },
+            None,
+            8,
+        )
+        .unwrap();
         assert_eq!(who(&c, ids[0]).0, "lauren");
         assert_eq!(
             who(&c, ids[1]),
             ("sally".into(), "sort".into(), Some(ids[0]))
         );
-        let weak = route(&c, 2, &jack, Known { resolved: false }, None, 8).unwrap();
+        let weak = route(
+            &c,
+            2,
+            &jack,
+            Known {
+                resolved: false,
+                ..Known::default()
+            },
+            None,
+            8,
+        )
+        .unwrap();
         assert_eq!(weak.len(), 1);
         assert_eq!(who(&c, weak[0]), ("sally".into(), "sort".into(), None));
         assert!(
@@ -223,7 +283,10 @@ mod tests {
                     windup: "sally",
                     ok: true
                 },
-                Known { resolved: true }
+                Known {
+                    resolved: true,
+                    ..Known::default()
+                }
             )
             .is_empty()
         );
@@ -252,5 +315,49 @@ mod tests {
         };
         let e = route(&c, 9, &jack, Known::default(), Some(cause), 3).unwrap_err();
         assert!(e.starts_with("loop_guard"), "{e}");
+    }
+
+    #[test]
+    fn a_date_check_rule_adds_a_task_for_the_date_windup_that_waits_for_install() {
+        let (_d, c) = db();
+        let jack = Update::Finished {
+            windup: "jack",
+            ok: true,
+        };
+        let known = Known {
+            resolved: true,
+            date_check: true,
+        };
+        let ids = route(&c, 1, &jack, known, None, 8).unwrap();
+        assert_eq!(ids.len(), 3);
+        let t = tasks::get(&c, ids[2]).unwrap();
+        assert_eq!(
+            (t.assigned_to.as_str(), t.kind.as_str()),
+            ("date", "date_check")
+        );
+        assert_eq!(t.needs_windup.as_deref(), Some("date"));
+        assert!(tasks::get(&c, ids[0]).unwrap().needs_windup.is_none());
+        let trusted = route(
+            &c,
+            2,
+            &jack,
+            Known {
+                resolved: true,
+                ..Known::default()
+            },
+            None,
+            8,
+        )
+        .unwrap();
+        assert_eq!(
+            trusted.len(),
+            2,
+            "no date-check task when the dates are trusted"
+        );
+        let back = Update::Finished {
+            windup: "date",
+            ok: true,
+        };
+        assert_eq!(plan(&back, known)[0].windup, "sally");
     }
 }

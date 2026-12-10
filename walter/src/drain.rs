@@ -3,6 +3,7 @@
 //! result back to Daniel, who routes what comes next. `--once` drains the queue and exits;
 //! without it Walter looks again every `[run] poll_secs`. `--dry-run` only lists what is ready.
 use crate::config::{Config, Run};
+use daniel::config::DatesCfg;
 use daniel::tasks::{self, Task};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
@@ -86,6 +87,51 @@ fn exec(cmd: &[String]) -> (bool, String) {
     }
 }
 
+/// Whether a program can be started: a path that exists, or a name found on `PATH`.
+fn installed(program: &str) -> bool {
+    if program.contains('/') {
+        return Path::new(program).exists();
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+}
+
+/// Whether a task is waiting for a windup that is not installed yet (no command configured for
+/// it, or its program is not found). Walter leaves such tasks pending; they never fail.
+pub fn waits_for_install(run: &Run, t: &Task) -> bool {
+    let Some(w) = t.needs_windup.as_deref() else {
+        return false;
+    };
+    !run.commands
+        .get(w)
+        .and_then(|c| c.first())
+        .is_some_and(|p| installed(p))
+}
+
+/// The ready tasks that are waiting for a windup to be installed.
+pub fn waiting(run: &Run, tdb: &Connection) -> Result<Vec<Task>, String> {
+    Ok(tasks::ready(tdb, 1000)?
+        .into_iter()
+        .filter(|t| waits_for_install(run, t))
+        .collect())
+}
+
+fn waiting_note(w: &[Task]) -> String {
+    let mut names: Vec<&str> = w.iter().filter_map(|t| t.needs_windup.as_deref()).collect();
+    names.sort_unstable();
+    names.dedup();
+    if w.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "walter: {} waiting for {} to be installed (left pending)
+",
+            w.len(),
+            names.join(", ")
+        )
+    }
+}
+
 /// One wave: claims up to `concurrency` ready tasks, runs them side by side, reports each to
 /// Daniel. Returns what ran (empty when nothing was ready).
 fn wave(
@@ -93,8 +139,13 @@ fn wave(
     media: &Connection,
     tdb: &Connection,
     max_chain: usize,
+    dates: &DatesCfg,
 ) -> Result<Vec<Ran>, String> {
-    let ready = tasks::ready(tdb, run.concurrency.max(1))?;
+    let ready: Vec<Task> = tasks::ready(tdb, 1000)?
+        .into_iter()
+        .filter(|t| !waits_for_install(run, t))
+        .take(run.concurrency.max(1))
+        .collect();
     let mut jobs: Vec<(Task, Result<Vec<String>, String>)> = Vec::new();
     for t in ready {
         if !tasks::claim(tdb, t.id)? {
@@ -127,7 +178,7 @@ fn wave(
     let mut out = Vec::with_capacity(jobs.len());
     for ((t, cmd), (ok, note)) in jobs.into_iter().zip(results) {
         let mut note = note;
-        if let Err(m) = daniel::queue::complete(media, tdb, t.id, ok, &note, max_chain) {
+        if let Err(m) = daniel::queue::complete(media, tdb, t.id, ok, &note, max_chain, dates) {
             note = format!("{note} (Daniel: {m})");
         }
         out.push(Ran {
@@ -147,10 +198,11 @@ pub fn drain(
     media: &Connection,
     tdb: &Connection,
     max_chain: usize,
+    dates: &DatesCfg,
 ) -> Result<Vec<Ran>, String> {
     let mut all = Vec::new();
     for _ in 0..run.max_waves.max(1) {
-        let ran = wave(run, media, tdb, max_chain)?;
+        let ran = wave(run, media, tdb, max_chain, dates)?;
         if ran.is_empty() {
             break;
         }
@@ -229,9 +281,10 @@ pub fn cli(args: &[String]) -> Result<String, String> {
         (None, "") => windups::Settings::load()?.database_path(),
         (None, m) => windups::paths::expand(m),
     };
-    let dc = daniel::config::Config::load(Some(&windups::paths::windup_config("daniel")))
-        .map(|c| c.tasks)
+    let dcfg = daniel::config::Config::load(Some(&windups::paths::windup_config("daniel")))
         .unwrap_or_default();
+    let dc = dcfg.tasks.clone();
+    let dates = dcfg.dates.clone();
     let tasks_path = match (&a.tasks, cfg.run.tasks.trim()) {
         (Some(p), _) => p.clone(),
         (None, "") => tasks::locate(&dc.path, &daniel::catalog::daniel_dir()),
@@ -243,6 +296,16 @@ pub fn cli(args: &[String]) -> Result<String, String> {
         let ready = tasks::ready(&tdb, 1000)?;
         let mut s = String::new();
         for t in &ready {
+            if waits_for_install(&cfg.run, t) {
+                s.push_str(&format!(
+                    "task {} {} {}: waiting for {} to be installed\n",
+                    t.id,
+                    t.assigned_to,
+                    t.kind,
+                    t.needs_windup.as_deref().unwrap_or("")
+                ));
+                continue;
+            }
             let line = match (
                 cfg.run.commands.get(&t.assigned_to),
                 media.as_ref().and_then(|m| path_of(m, t)),
@@ -261,10 +324,12 @@ pub fn cli(args: &[String]) -> Result<String, String> {
     }
     let media = windups::db::open(&media_path)?;
     if a.once {
-        return Ok(summary(&drain(&cfg.run, &media, &tdb, dc.max_chain)?));
+        let mut s = summary(&drain(&cfg.run, &media, &tdb, dc.max_chain, &dates)?);
+        s.push_str(&waiting_note(&waiting(&cfg.run, &tdb)?));
+        return Ok(s);
     }
     loop {
-        let ran = drain(&cfg.run, &media, &tdb, dc.max_chain)?;
+        let ran = drain(&cfg.run, &media, &tdb, dc.max_chain, &dates)?;
         if !ran.is_empty() {
             print!("{}", summary(&ran));
         }
@@ -275,6 +340,7 @@ pub fn cli(args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::params;
     use std::collections::BTreeMap;
 
     fn run_cfg(commands: &[(&str, &[&str])], concurrency: usize) -> Run {
@@ -304,7 +370,14 @@ mod tests {
         let r1 = daniel::queue::register(&media, &tdb, &f, 8).unwrap();
         let r2 = daniel::queue::register(&media, &tdb, &g, 8).unwrap();
         let ok: &[&str] = &["true"];
-        let ran = drain(&run_cfg(&[("sally", ok), ("jack", ok)], 2), &media, &tdb, 8).unwrap();
+        let ran = drain(
+            &run_cfg(&[("sally", ok), ("jack", ok)], 2),
+            &media,
+            &tdb,
+            8,
+            &Default::default(),
+        )
+        .unwrap();
         let order: Vec<(String, bool)> = ran.iter().map(|r| (r.windup.clone(), r.ok)).collect();
         // wave 1: both Sallys; wave 2: both Jacks; wave 3: Sally sorts again (Jack's info was weak)
         assert_eq!(order.len(), 6, "{ran:?}");
@@ -319,7 +392,14 @@ mod tests {
         let h = d.path().join("c.mp4");
         std::fs::write(&h, b"x").unwrap();
         let r3 = daniel::queue::register(&media, &tdb, &h, 8).unwrap();
-        let ran = drain(&run_cfg(&[("sally", &["false"])], 1), &media, &tdb, 8).unwrap();
+        let ran = drain(
+            &run_cfg(&[("sally", &["false"])], 1),
+            &media,
+            &tdb,
+            8,
+            &Default::default(),
+        )
+        .unwrap();
         assert!(!ran[0].ok);
         assert_eq!(tasks::status(&tdb, r3.tasks[0]).unwrap(), "failed");
         assert!(
@@ -327,5 +407,58 @@ mod tests {
                 .any(|r| r.windup == "jack" && r.note.contains("no command for jack")),
             "{ran:?}"
         );
+    }
+
+    #[test]
+    fn a_task_waiting_for_an_uninstalled_windup_is_skipped_not_failed() {
+        let d = tempfile::tempdir().unwrap();
+        let media = windups::db::open(&d.path().join("media.db")).unwrap();
+        let tdb = tasks::open(&d.path().join("tasks.db")).unwrap();
+        let f = d.path().join("a.mp4");
+        std::fs::write(&f, b"x").unwrap();
+        let r = daniel::queue::register(&media, &tdb, &f, 8).unwrap();
+        // an archival channel: identified by Jack, and its dates need checking
+        media.execute("INSERT INTO media(kind, title, lifecycle, status) VALUES ('video', 'V', 'complete', 'chosen')", []).unwrap();
+        let m = media.last_insert_rowid();
+        media
+            .execute("UPDATE files SET media_id = ?1", [m])
+            .unwrap();
+        media.execute("INSERT INTO entities(kind, name, source) VALUES ('organization', 'Film Archive', 'youtube')", []).unwrap();
+        media.execute("INSERT INTO media_entities(media_id, entity_id, role, source) VALUES (?1, ?2, 'channel', 'youtube')", params![m, media.last_insert_rowid()]).unwrap();
+        let dates = DatesCfg {
+            default: "trust".into(),
+            rules: vec![daniel::config::DateRule {
+                channel: "*archive*".into(),
+                verdict: "check".into(),
+                ..Default::default()
+            }],
+        };
+        let ok: &[&str] = &["true"];
+        let cfg = run_cfg(&[("sally", ok), ("jack", ok), ("lauren", ok)], 2);
+        let ran = drain(&cfg, &media, &tdb, 8, &dates).unwrap();
+        assert!(ran.iter().all(|r| r.ok), "{ran:?}");
+        let w = waiting(&cfg, &tdb).unwrap();
+        assert_eq!(w.len(), 1, "{ran:?}");
+        assert_eq!(
+            (w[0].assigned_to.as_str(), w[0].needs_windup.as_deref()),
+            ("date", Some("date"))
+        );
+        assert_eq!(
+            tasks::status(&tdb, w[0].id).unwrap(),
+            "pending",
+            "skipped, not failed"
+        );
+        assert!(waiting_note(&w).contains("waiting for date to be installed"));
+        let _ = r;
+
+        // once the date windup is installed, the same task runs and Sally sorts again
+        let cfg = run_cfg(
+            &[("sally", ok), ("jack", ok), ("lauren", ok), ("date", ok)],
+            2,
+        );
+        assert!(waiting(&cfg, &tdb).unwrap().is_empty());
+        let ran = drain(&cfg, &media, &tdb, 8, &dates).unwrap();
+        let who: Vec<&str> = ran.iter().map(|r| r.windup.as_str()).collect();
+        assert_eq!(who, vec!["date", "sally"], "{ran:?}");
     }
 }

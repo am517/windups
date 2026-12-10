@@ -26,6 +26,10 @@ pub struct Entry {
     pub date: String,
     /// Original production date, when a source stated it (see [`crate::dates`]).
     pub original_date: String,
+    /// The channel it came from, when it is online media.
+    pub channel: String,
+    /// The site of that channel (youtube, ...).
+    pub site: String,
     /// The show's title, for an episode.
     pub show: String,
     /// Season number, for an episode.
@@ -102,7 +106,11 @@ fn select<P: rusqlite::Params>(
     let mut st = c
         .prepare(&format!(
             "SELECT f.id, f.path, m.id, m.kind, m.title, m.year, m.date, m.season, m.episode, m.lifecycle, m.parent_id,
-                    m.original_date
+                    m.original_date,
+                    (SELECT e.name FROM media_entities me JOIN entities e ON e.id = me.entity_id
+                      WHERE me.media_id = m.id AND me.role = 'channel' LIMIT 1),
+                    (SELECT e.source FROM media_entities me JOIN entities e ON e.id = me.entity_id
+                      WHERE me.media_id = m.id AND me.role = 'channel' LIMIT 1)
              FROM files f LEFT JOIN media m ON m.id = f.media_id AND m.status = 'chosen'
              {filter} ORDER BY f.path"
         ))
@@ -130,6 +138,8 @@ fn select<P: rusqlite::Params>(
             episode: r.get(8).map_err(err)?,
             lifecycle: text(9)?,
             original_date: text(11)?,
+            channel: text(12)?,
+            site: text(13)?,
             path,
             ..Entry::default()
         };

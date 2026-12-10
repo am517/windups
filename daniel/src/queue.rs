@@ -89,6 +89,7 @@ pub fn complete(
     ok: bool,
     log: &str,
     max_chain: usize,
+    dates: &crate::config::DatesCfg,
 ) -> Result<Vec<i64>, String> {
     let t = tasks::get(tasks_db, id)?;
     if ok {
@@ -102,8 +103,12 @@ pub fn complete(
     let (Some(routing::ENTRY), Some(file_id)) = (t.catalog.as_deref(), t.record_id) else {
         return Ok(Vec::new());
     };
+    let entry = entries::by_id(media, file_id)?;
     let known = Known {
-        resolved: entries::by_id(media, file_id)?.is_some_and(|e| e.resolved()),
+        resolved: entry.as_ref().is_some_and(|e| e.resolved()),
+        date_check: entry.as_ref().is_some_and(|e| {
+            crate::dates::verdict(dates, &e.site, &e.channel) == crate::dates::Verdict::Check
+        }),
     };
     let update = Update::Finished {
         windup: &t.assigned_to,
@@ -148,7 +153,7 @@ mod tests {
         assert!(!register(&media, &tdb, &f, 8).unwrap().new);
         let (sally, jack) = (r.tasks[0], r.tasks[1]);
         assert!(
-            complete(&media, &tdb, sally, true, "moved", 8)
+            complete(&media, &tdb, sally, true, "moved", 8, &Default::default())
                 .unwrap()
                 .is_empty()
         );
@@ -163,7 +168,7 @@ mod tests {
                 params![media.last_insert_rowid(), r.file_id],
             )
             .unwrap();
-        let next = complete(&media, &tdb, jack, true, "", 8).unwrap();
+        let next = complete(&media, &tdb, jack, true, "", 8, &Default::default()).unwrap();
         let ready: Vec<String> = tasks::ready(&tdb, 5)
             .unwrap()
             .into_iter()
@@ -171,7 +176,16 @@ mod tests {
             .collect();
         assert_eq!(ready, vec!["lauren"], "Sally waits for Lauren");
         assert_eq!(tasks::get(&tdb, next[1]).unwrap().kind, "sort");
-        complete(&media, &tdb, next[0], false, "exiftool missing", 8).unwrap();
+        complete(
+            &media,
+            &tdb,
+            next[0],
+            false,
+            "exiftool missing",
+            8,
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(
             tasks::ready(&tdb, 5).unwrap()[0].id,
             next[1],

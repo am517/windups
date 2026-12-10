@@ -38,3 +38,7 @@ test = "walter/tests/audit.rs::audit_reports_findings_and_fixes_without_writing"
 [[success_checks]]
 check = "walter run --once drains Daniel's ready tasks, a few at a time, waiting on blockers, and reports each result back"
 test = "walter/src/drain.rs::run_once_drains_ready_tasks_in_order_and_reports_to_daniel"
+
+[[success_checks]]
+check = "a task waiting for a windup that is not installed is left pending, never failed, and runs once it is installed"
+test = "walter/src/drain.rs::a_task_waiting_for_an_uninstalled_windup_is_skipped_not_failed"

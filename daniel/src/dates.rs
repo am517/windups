@@ -49,6 +49,49 @@ pub fn sort_year(original: &str, year: Option<i64>, release: &str) -> Option<i64
     year_of(original).or(year).or_else(|| year_of(release))
 }
 
+/// What Daniel does about an entry's stated dates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// The date windup checks them.
+    Check,
+    /// They stand as stated.
+    Trust,
+}
+
+fn glob(p: &[u8], s: &[u8]) -> bool {
+    match (p.first(), s.first()) {
+        (None, None) => true,
+        (Some(b'*'), _) => glob(&p[1..], s) || (!s.is_empty() && glob(p, &s[1..])),
+        (Some(b'?'), Some(_)) => glob(&p[1..], &s[1..]),
+        (Some(a), Some(b)) if a == b => glob(&p[1..], &s[1..]),
+        _ => false,
+    }
+}
+
+fn parse_verdict(v: &str) -> Option<Verdict> {
+    match v.trim().to_lowercase().as_str() {
+        "check" => Some(Verdict::Check),
+        "trust" => Some(Verdict::Trust),
+        _ => None,
+    }
+}
+
+/// The verdict for an entry from `site` and `channel`: the first rule whose conditions all match
+/// wins; otherwise the default. A rule or default with an unknown verdict counts as `check` (the
+/// careful choice).
+pub fn verdict(cfg: &crate::config::DatesCfg, site: &str, channel: &str) -> Verdict {
+    let hit = |pat: &str, value: &str| {
+        let p = pat.trim().to_lowercase();
+        p.is_empty() || glob(p.as_bytes(), value.trim().to_lowercase().as_bytes())
+    };
+    let word = cfg
+        .rules
+        .iter()
+        .find(|r| hit(&r.site, site) && hit(&r.channel, channel))
+        .map_or(cfg.default.as_str(), |r| r.verdict.as_str());
+    parse_verdict(word).unwrap_or(Verdict::Check)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,5 +136,44 @@ mod tests {
                 "jack".into()
             )
         );
+    }
+
+    #[test]
+    fn archival_channels_are_checked_and_podcasts_trusted() {
+        use crate::config::{DateRule, DatesCfg};
+        let rule = |name: &str, site: &str, channel: &str, verdict: &str| DateRule {
+            name: name.into(),
+            site: site.into(),
+            channel: channel.into(),
+            verdict: verdict.into(),
+        };
+        let cfg = DatesCfg {
+            default: "trust".into(),
+            rules: vec![
+                rule("archive", "", "*Archive*", "check"),
+                rule("podcasts", "podcast", "", "trust"),
+                rule("old tv", "youtube", "", "check"),
+            ],
+        };
+        assert_eq!(
+            verdict(&cfg, "youtube", "Film ARCHIVE Channel"),
+            Verdict::Check
+        );
+        assert_eq!(verdict(&cfg, "podcast", "Talk"), Verdict::Trust);
+        assert_eq!(
+            verdict(&cfg, "youtube", "Other"),
+            Verdict::Check,
+            "first match wins, in order"
+        );
+        assert_eq!(
+            verdict(&cfg, "vimeo", ""),
+            Verdict::Trust,
+            "no match: the default"
+        );
+        let odd = DatesCfg {
+            default: "maybe".into(),
+            rules: Vec::new(),
+        };
+        assert_eq!(verdict(&odd, "", ""), Verdict::Check);
     }
 }
