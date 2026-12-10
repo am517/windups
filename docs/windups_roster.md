@@ -35,7 +35,7 @@ Drafted Nov 20, 2026 by Grok Bot. Every name and role is taken from the repo's n
 | Ruth | APA 7 work reference and work key | Academic | active (library) | — |
 | Steve | Searches the database (genres, people, dates, full text, meaning) | Eager | stub | 13 |
 | Sally | Organizes files (rename, move, sort); per her profile, takes over Jack's sorting | Orderly | stub | 14 |
-| Tammy | Super windup: ingests new media by orchestrating the others | Media Buff | active | 15 |
+| Tammy | Retired 2026-12-09: no workflow windup; Daniel's tasks and Walter route the work | Media Buff | retired | — |
 | George | Backups: owns backups and checked snapshots, outside the windup folders (#28, unmerged) | Wily | proposed | — |
 | Charles | Downloads material on demand, only with an outstanding warrant; Daniel ingests first (PROPOSED, `docs/charles_spec.md`) | TBD | proposed | — |
 | Olivia | Timestamped subtitles by speech-to-text when missing (`docs/olivia_spec.md`) | Perky | stub | — |

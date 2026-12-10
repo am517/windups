@@ -1939,20 +1939,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tammy"
-version = "0.1.0"
-dependencies = [
- "daniel",
- "lauren",
- "rusqlite",
- "serde",
- "serde_json",
- "suzan",
- "tempfile",
- "windups",
-]
-
-[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

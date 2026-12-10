@@ -43,7 +43,9 @@ Every windup follows the society rules in [`CULTURE.md`](CULTURE.md), whatever i
 
 ## Notes (renames and reuse)
 
-None yet.
+- **Tammy retired (2026-12-09).** There is no workflow windup: each windup triggers the next through
+  Daniel's tasks queue, and Walter runs the windups whose tasks are unblocked. Her crate was removed;
+  the name is not reused.
 
 ## Registry
 
@@ -63,7 +65,6 @@ None yet.
 | Sammy | shared LLM thinking service (local or remote models) | Smart | stub | 12 | 2026-10-28 |
 | Steve | search the database | Eager | stub | 13 | 2026-11-05 |
 | Sally | organizes files (rename, move, sort) | Orderly | stub | 14 | 2026-11-05 |
-| Tammy | super windup: ingests new media by orchestrating the others | Media Buff | active | 15 | 2026-11-05 |
 | Margaret | directory of windups and their capabilities | Matchmaker | stub | 16 | 2026-10-28 |
 | Oliver | matchmaker; asks Ben to fetch and install a missing windup | Friendly | stub | 17 | 2026-10-28 |
 | Flora | user-facing talker and receptionist | Kindness | stub | 18 | 2026-11-05 |

@@ -24,7 +24,7 @@ orchestrates others. This file is the contract. Anything shared lives in this re
 - **Sammy**: the shared LLM thinking service (local or remote models); judgment when evidence alone can't decide.
 - **Steve**: search the database.
 - **Sally**: organizes files (rename, move, sort).
-- **Tammy**: super windup; ingests new media by orchestrating the others.
+- **Tammy**: retired (2026-12-09); windups trigger each other through Daniel's tasks and Walter.
 - **Margaret**: directory of windups and their capabilities (PATH + `--capabilities` is enough until she is needed).
 - **Oliver**: matchmaker; breaks requests down and teams windups up; when a windup is missing, asks Ben to fetch and install it.
 - **Flora**: the user-facing talker (terminal, GUI app, OS assistant) and the receptionist. She understands via Sammy, asks Margaret who can help, hands off via Oliver, and reports back. A personality LoRA matters for her. She comes later in the build order, after the file-pipeline windups and after Sammy.
@@ -55,7 +55,6 @@ Every named windup has a crate. The name registry is [`NAMES.md`](NAMES.md).
 | Sammy | shared LLM thinking service (local or remote models); judgment when evidence alone can't decide | stub crate | 12 |
 | Steve | search the database (genres, people, dates, full text, meaning; graph later) | stub crate | 13 |
 | Sally | organizes files (rename, move, sort); takes over Jack's built-in sorting (Jack keeps a fallback) | stub crate | 14 |
-| Tammy | super windup: ingests new media by orchestrating the others | stub crate | 15 |
 | Margaret | directory: knows every windup and its capabilities, points callers to the right one | stub crate | 16 |
 | Oliver | matchmaker: breaks down messy requests, teams windups up; when a windup is missing, asks Ben to fetch and install it | stub crate | 17 |
 | Flora | user-facing talker (terminal, GUI app, OS assistant) and receptionist: understands via Sammy, asks Margaret who can help, hands off via Oliver, reports back; a personality LoRA matters | stub crate | 18 |
