@@ -60,6 +60,13 @@ fn last_line(s: &str) -> String {
     l.chars().take(300).collect()
 }
 
+/// The last `n` non-empty lines of some output, joined, so a failure keeps its reason and its fix.
+fn tail(s: &str, n: usize) -> String {
+    let mut lines: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let keep = lines.split_off(lines.len().saturating_sub(n));
+    keep.join(" | ").chars().take(1000).collect()
+}
+
 fn exec(cmd: &[String]) -> (bool, String) {
     let Some((prog, rest)) = cmd.split_first() else {
         return (false, "empty command".into());
@@ -71,7 +78,7 @@ fn exec(cmd: &[String]) -> (bool, String) {
             let note = if o.status.success() {
                 last_line(&out)
             } else {
-                last_line(&format!("{out}\n{err}"))
+                tail(&format!("{out}\n{err}"), 4)
             };
             (o.status.success(), note)
         }
