@@ -34,3 +34,7 @@ test = "walter/tests/patrol.rs::nothing_incomplete_is_forgotten"
 [[success_checks]]
 check = "walter audit reads every windup's database read-only and names the fix for each finding"
 test = "walter/tests/audit.rs::audit_reports_findings_and_fixes_without_writing"
+
+[[success_checks]]
+check = "walter run --once drains Daniel's ready tasks, a few at a time, waiting on blockers, and reports each result back"
+test = "walter/src/drain.rs::run_once_drains_ready_tasks_in_order_and_reports_to_daniel"

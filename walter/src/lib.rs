@@ -5,6 +5,7 @@ pub mod audit;
 pub mod caller;
 pub mod config;
 pub mod discover;
+pub mod drain;
 pub mod links;
 pub mod patrol;
 pub mod subtitles;

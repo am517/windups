@@ -1,7 +1,11 @@
-const USAGE: &str = "walter [note | pending | patrol [--all] [--wake CAPABILITY]] [--db PATH] [--config PATH] | links [--dry-run] | audit | status | health | backup | log | help | talk WORDS... | -h [-j]";
+const USAGE: &str = "walter [run [--once] [--dry-run] | note | pending | patrol [--all] [--wake CAPABILITY]] [--db PATH] [--config PATH] | links [--dry-run] | audit | status | health | backup | log | help | talk WORDS... | -h [-j]";
 
 /// Walter's own commands, after the universal ones.
-const OWN: [(&str, &str); 5] = [
+const OWN: [(&str, &str); 6] = [
+    (
+        "run",
+        "run the windups whose tasks in Daniel's queue are ready, a few at a time (run [--once] [--dry-run])",
+    ),
     (
         "pending",
         "list unfinished work; read-only, nobody is called",
@@ -52,6 +56,13 @@ fn main() {
             }
             walter::run(cmd, &rest, &walter::caller::Process)
         }
+        Some("run") => {
+            let mut rest = args[1..].to_vec();
+            if flags.dry_run {
+                rest.push("--dry-run".into());
+            }
+            walter::drain::cli(&rest)
+        }
         Some("links") => {
             let mut rest = args[1..].to_vec();
             if flags.dry_run {
@@ -60,7 +71,7 @@ fn main() {
             walter::links::cli(&rest)
         }
         _ => Err(format!(
-            "no subcommand given; use walter pending, patrol, note or links\nusage: {USAGE}\nexample: walter patrol --dry-run\n-h for help"
+            "no subcommand given; use walter run, pending, patrol, note or links\nusage: {USAGE}\nexample: walter patrol --dry-run\n-h for help"
         )),
     };
     match r {
