@@ -1,5 +1,5 @@
 //! The undo log: one JSON line per move (`op: move`), and one per reversal (`op: undo`, with
-//! `of` naming the run it reverses). A run is every move of one `suzan --apply`.
+//! `of` naming the run it reverses). A run is every move of one `sally --apply`.
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};

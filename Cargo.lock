@@ -1596,6 +1596,11 @@ dependencies = [
 name = "sally"
 version = "0.1.0"
 dependencies = [
+ "daniel",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
  "windups",
 ]
 

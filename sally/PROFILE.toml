@@ -1,16 +1,20 @@
 name = "sally"
 role = "organizer"
-summary = "Sally organizes files (rename, move, sort); she takes over Jack's built-in sorting (Jack keeps a fallback)."
+summary = "Sally owns file management: she sorts files by her rules (first match wins), sends the rest to a fallback, never overwrites, and keeps an undo log."
 purpose = "Organize files: rename, move, and sort them."
 personality = "Orderly"
 personality_status = "set (work in progress)"  # set = chosen by the owner ("work in progress" while names may change); proposed = a draft
-status = "stub"
+status = "active"
 command = "sally -h -j"
 
 [[success_checks]]
-check = "files are renamed, moved or sorted only when asked"
-pending = "stub: no test yet"
+check = "files move only with --apply; a dry run changes nothing, and sally undo puts them back"
+test = "sally/src/cli.rs::files_move_only_with_apply_and_undo_puts_them_back"
 
 [[success_checks]]
-check = "Jack's own sorting still works as a fallback when Sally is not installed"
-pending = "stub: no test yet"
+check = "the first matching rule wins; no match goes to the fallback, and no year to Unsorted"
+test = "sally/src/rules.rs::the_first_matching_rule_wins_and_the_rest_fall_back_or_go_unsorted"
+
+[[success_checks]]
+check = "she never overwrites a file"
+test = "sally/src/mover.rs::moves_but_never_overwrites"

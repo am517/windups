@@ -13,4 +13,4 @@ test = "daniel/src/tasks.rs::the_suzan_flow_records_dry_run_and_settles_or_fails
 
 [[success_checks]]
 check = "Suzan writes only what the task says to write"
-test = "suzan/src/mover.rs::moves_but_never_overwrites"
+test = "sally/src/mover.rs::moves_but_never_overwrites"

@@ -1,0 +1,25 @@
+# Sally's config: where her rules live, what she suggests the first time, and her undo log.
+# Every setting and its default. Your own config.toml (in Sally's folder, or --config PATH)
+# needs only what you change.
+
+[rules]
+# Sally's rules database; empty = sally.db in Sally's folder. She ships with no rules.
+database = ""
+# What she suggests, the first time, for files no rule matches. Placeholders: {century} (1900s)
+# {decade} (1960s) {year} (the original production year when known, else the release year)
+# {title} {show} {season} {season:02} {episode} {episode:02} {kind} {ext} {filename} {stem}.
+suggest_fallback = "~/Windups Library/{century}/{decade}/{year}"
+# Where files go when a year is needed but unknown, as a folder next to the fallback's fixed start.
+suggest_unsorted = "Unsorted"
+
+[undo]
+# The undo log (JSON Lines, one line per move); empty = undo.jsonl in Sally's folder.
+log = ""
+
+[daniel]
+# media.db; empty = the shared windups setting (~/.config/windups/windups.toml, database).
+media = ""
+
+[safety]
+# Folders Sally never moves files out of or into (read-only trees).
+read_only = []
