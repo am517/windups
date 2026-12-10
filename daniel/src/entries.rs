@@ -24,6 +24,8 @@ pub struct Entry {
     pub year: Option<i64>,
     /// Release or air date (ISO 8601), when known.
     pub date: String,
+    /// Original production date, when a source stated it (see [`crate::dates`]).
+    pub original_date: String,
     /// The show's title, for an episode.
     pub show: String,
     /// Season number, for an episode.
@@ -81,18 +83,35 @@ pub fn root_forms(given: &[PathBuf]) -> Vec<PathBuf> {
 
 /// Every file recorded under `roots` (see [`root_forms`]), with its work's details, by path.
 pub fn under(c: &Connection, roots: &[PathBuf]) -> Result<Vec<Entry>, String> {
+    select(c, "", [], |p| within(p, roots))
+}
+
+/// One recorded file by its `files` row id, with its work's details.
+pub fn by_id(c: &Connection, file_id: i64) -> Result<Option<Entry>, String> {
+    Ok(select(c, "WHERE f.id = ?1", [file_id], |_| true)?
+        .into_iter()
+        .next())
+}
+
+fn select<P: rusqlite::Params>(
+    c: &Connection,
+    filter: &str,
+    p: P,
+    keep: impl Fn(&Path) -> bool,
+) -> Result<Vec<Entry>, String> {
     let mut st = c
-        .prepare(
-            "SELECT f.id, f.path, m.id, m.kind, m.title, m.year, m.date, m.season, m.episode, m.lifecycle, m.parent_id
+        .prepare(&format!(
+            "SELECT f.id, f.path, m.id, m.kind, m.title, m.year, m.date, m.season, m.episode, m.lifecycle, m.parent_id,
+                    m.original_date
              FROM files f LEFT JOIN media m ON m.id = f.media_id AND m.status = 'chosen'
-             ORDER BY f.path",
-        )
+             {filter} ORDER BY f.path"
+        ))
         .map_err(err)?;
-    let mut rows = st.query([]).map_err(err)?;
+    let mut rows = st.query(p).map_err(err)?;
     let mut out = Vec::new();
     while let Some(r) = rows.next().map_err(err)? {
         let path = PathBuf::from(r.get::<_, String>(1).map_err(err)?);
-        if !within(&path, roots) {
+        if !keep(&path) {
             continue;
         }
         let text = |i: usize| -> Result<String, String> {
@@ -110,6 +129,7 @@ pub fn under(c: &Connection, roots: &[PathBuf]) -> Result<Vec<Entry>, String> {
             season: r.get(7).map_err(err)?,
             episode: r.get(8).map_err(err)?,
             lifecycle: text(9)?,
+            original_date: text(11)?,
             path,
             ..Entry::default()
         };

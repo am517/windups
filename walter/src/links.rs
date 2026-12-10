@@ -234,6 +234,8 @@ pub fn report(paths: &Paths, dry_run: bool) -> Result<String, String> {
             tasks::queue(
                 &tasks_db,
                 &NewTask {
+                    blocked_by: None,
+                    caused_by: None,
                     kind: "julie",
                     assigned_to: "julie",
                     action: &f.action,

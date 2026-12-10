@@ -250,6 +250,7 @@ fn record_in(
         upsert_media(&tx, existing, meta, "merged", "chosen", None, parent),
     )?;
     at("texts", add_details(&tx, id, meta, "merged", true))?;
+    at("dates", crate::dates::store(&tx, id, meta, "merged"))?;
     for g in meta
         .get("genre")
         .into_iter()

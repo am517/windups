@@ -23,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../schema/017_larry_hashes.sql"),
     include_str!("../schema/018_catalog_id.sql"),
     include_str!("../schema/019_qualities_labels.sql"),
+    include_str!("../schema/020_dates.sql"),
 ];
 
 /// The text layer every text-holding catalog has (extracts, chunks, word index, vectors), with

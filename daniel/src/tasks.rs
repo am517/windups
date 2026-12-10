@@ -4,9 +4,13 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
-const SCHEMA: &str = include_str!("../schema/tasks_001.sql");
-/// One open Suzan task per entry (a partial unique index).
-const ONE_OPEN_SUZAN: &str = include_str!("../schema/tasks_002.sql");
+/// The tasks database's migrations, in order (versioned by `PRAGMA user_version`). The first
+/// two are idempotent, so a database made before versioning upgrades cleanly.
+const MIGRATIONS: &[&str] = &[
+    include_str!("../schema/tasks_001.sql"),
+    include_str!("../schema/tasks_002.sql"),
+    include_str!("../schema/tasks_003.sql"),
+];
 
 fn err(e: rusqlite::Error) -> String {
     e.to_string()
@@ -26,15 +30,16 @@ pub fn open(path: &Path) -> Result<Connection, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let c = Connection::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut c = Connection::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     c.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
         .map_err(|e| e.to_string())?;
-    c.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
-    c.execute_batch(ONE_OPEN_SUZAN).map_err(|e| e.to_string())?;
+    c.busy_timeout(std::time::Duration::from_secs(10))
+        .map_err(|e| e.to_string())?;
+    windups::base::schema::migrate(&mut c, "the tasks database", MIGRATIONS)?;
     Ok(c)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 /// A task Daniel records as pending for another windup.
 pub struct NewTask<'a> {
     /// What kind of work this is (`subtitles`, …).
@@ -51,6 +56,10 @@ pub struct NewTask<'a> {
     pub dry_run: bool,
     /// Who queued the task.
     pub source: &'a str,
+    /// The task that must finish (settled or failed) before this one may run.
+    pub blocked_by: Option<i64>,
+    /// The task whose completion led to this one.
+    pub caused_by: Option<i64>,
 }
 
 /// Daniel records a planned action as pending.
@@ -59,8 +68,9 @@ pub fn queue(c: &Connection, t: &NewTask) -> Result<i64, String> {
         return Err("task_incomplete: kind, assigned_to and action are required".into());
     }
     c.execute(
-        "INSERT INTO tasks(kind, assigned_to, action, catalog, record_id, dry_run, source, status)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending')",
+        "INSERT INTO tasks(kind, assigned_to, action, catalog, record_id, dry_run, source, status,
+                           blocked_by, caused_by)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9)",
         params![
             t.kind.trim(),
             t.assigned_to.trim(),
@@ -68,28 +78,128 @@ pub fn queue(c: &Connection, t: &NewTask) -> Result<i64, String> {
             t.catalog,
             t.record_id,
             t.dry_run as i64,
-            t.source
+            t.source,
+            t.blocked_by,
+            t.caused_by
         ],
     )
-    .map_err(|e| match open_suzan(c, t) {
-        Some(id) => format!("already_open: Suzan task {id} is still open for this entry"),
-        None => err(e),
+    .map_err(|e| match (t.catalog, t.record_id) {
+        (Some(cat), Some(rid)) => match open_for(c, t.assigned_to.trim(), cat, rid) {
+            Ok(Some(id)) => format!(
+                "already_open: {} task {id} is still open for this entry",
+                t.assigned_to.trim()
+            ),
+            _ => err(e),
+        },
+        _ => err(e),
     })?;
     Ok(c.last_insert_rowid())
 }
 
-/// The open Suzan task for the same entry, if one blocks a new one.
-fn open_suzan(c: &Connection, t: &NewTask) -> Option<i64> {
-    if t.kind.trim() != "suzan" {
-        return None;
-    }
+/// The open (pending or logged) task for this windup and entry, if there is one.
+pub fn open_for(
+    c: &Connection,
+    assigned_to: &str,
+    catalog: &str,
+    record_id: i64,
+) -> Result<Option<i64>, String> {
     c.query_row(
-        "SELECT id FROM tasks WHERE kind = 'suzan' AND status IN ('pending', 'logged')
-         AND catalog IS ?1 AND record_id IS ?2",
-        params![t.catalog, t.record_id],
+        "SELECT id FROM tasks WHERE assigned_to = ?1 AND catalog = ?2 AND record_id = ?3
+         AND status IN ('pending', 'logged')",
+        params![assigned_to, catalog, record_id],
         |r| r.get(0),
     )
-    .ok()
+    .optional()
+    .map_err(err)
+}
+
+/// A stored task, as Walter reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    /// Its id.
+    pub id: i64,
+    /// The kind of work.
+    pub kind: String,
+    /// Who should do it.
+    pub assigned_to: String,
+    /// What to do, in words.
+    pub action: String,
+    /// The catalog it is about.
+    pub catalog: Option<String>,
+    /// The record it is about.
+    pub record_id: Option<i64>,
+    /// When true, the assignee should not write anything.
+    pub dry_run: bool,
+}
+
+const TASK_COLS: &str = "id, kind, assigned_to, action, catalog, record_id, dry_run";
+
+fn task_row(r: &rusqlite::Row) -> rusqlite::Result<Task> {
+    Ok(Task {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        assigned_to: r.get(2)?,
+        action: r.get(3)?,
+        catalog: r.get(4)?,
+        record_id: r.get(5)?,
+        dry_run: r.get::<_, i64>(6)? != 0,
+    })
+}
+
+/// One task by id.
+pub fn get(c: &Connection, id: i64) -> Result<Task, String> {
+    c.query_row(
+        &format!("SELECT {TASK_COLS} FROM tasks WHERE id = ?1"),
+        [id],
+        task_row,
+    )
+    .optional()
+    .map_err(err)?
+    .ok_or_else(|| format!("task_not_found: {id}"))
+}
+
+/// Up to `limit` pending tasks nobody has started whose blocker (if any) is settled or failed,
+/// oldest first.
+pub fn ready(c: &Connection, limit: usize) -> Result<Vec<Task>, String> {
+    let mut st = c
+        .prepare(&format!(
+            "SELECT {TASK_COLS} FROM tasks t
+             WHERE t.status = 'pending' AND t.claimed_at IS NULL
+               AND (t.blocked_by IS NULL OR (SELECT b.status FROM tasks b WHERE b.id = t.blocked_by)
+                    IN ('settled', 'failed'))
+             ORDER BY t.id LIMIT ?1"
+        ))
+        .map_err(err)?;
+    let rows = st.query_map([limit as i64], task_row).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+/// Marks a ready task started; false when someone else already took it.
+pub fn claim(c: &Connection, id: i64) -> Result<bool, String> {
+    let n = c
+        .execute(
+            "UPDATE tasks SET claimed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?1 AND status = 'pending' AND claimed_at IS NULL",
+            [id],
+        )
+        .map_err(err)?;
+    Ok(n == 1)
+}
+
+/// How many tasks the `caused_by` chain ending at `id` holds (`id` included).
+pub fn depth(c: &Connection, id: i64) -> Result<usize, String> {
+    c.query_row(
+        "WITH RECURSIVE chain(id, cause, n) AS (
+             SELECT id, caused_by, 1 FROM tasks WHERE id = ?1
+             UNION ALL
+             SELECT t.id, t.caused_by, chain.n + 1 FROM tasks t JOIN chain ON t.id = chain.cause
+             WHERE chain.n < 1000)
+         SELECT IFNULL(MAX(n), 0) FROM chain",
+        [id],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n as usize)
+    .map_err(err)
 }
 
 /// The assignee acts and writes a log. The task must still be pending.
@@ -152,6 +262,8 @@ pub fn queue_regeneration(
     queue(
         c,
         &NewTask {
+            blocked_by: None,
+            caused_by: None,
             kind: "regeneration",
             assigned_to: "tom",
             action,
@@ -182,6 +294,8 @@ mod tests {
         let id = queue(
             &c,
             &NewTask {
+                blocked_by: None,
+                caused_by: None,
                 kind: "suzan",
                 assigned_to: "suzan",
                 action: "move the file into the films folder",
@@ -212,6 +326,8 @@ mod tests {
         let failed = queue(
             &c,
             &NewTask {
+                blocked_by: None,
+                caused_by: None,
                 kind: "suzan",
                 assigned_to: "suzan",
                 action: "rename",
@@ -224,6 +340,8 @@ mod tests {
         .unwrap();
         fail(&c, failed, "the path was missing").unwrap();
         let one = NewTask {
+            blocked_by: None,
+            caused_by: None,
             kind: "suzan",
             assigned_to: "suzan",
             action: "move",

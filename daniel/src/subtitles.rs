@@ -86,6 +86,8 @@ pub fn call_for(
     let id = tasks::queue(
         tasks,
         &NewTask {
+            blocked_by: None,
+            caused_by: None,
             kind: "subtitles",
             assigned_to: "olivia",
             action: "transcribe",
@@ -483,6 +485,8 @@ mod tests {
         tasks::queue(
             &tasks,
             &NewTask {
+                blocked_by: None,
+                caused_by: None,
                 kind: "missing_subtitles",
                 assigned_to: "daniel",
                 action: "missing_subtitles",

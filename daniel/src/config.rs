@@ -86,11 +86,23 @@ pub struct RecordsCfg {
 }
 
 /// Operational tasks database, apart from the catalogs. Empty path = `tasks.db` in Daniel's folder.
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct TasksCfg {
     /// Path of the tasks database; empty = `tasks.db` in Daniel's folder.
     pub path: String,
+    /// The longest chain of tasks one task's completion may lead to before routing stops (a
+    /// guard against loops).
+    pub max_chain: usize,
+}
+
+impl Default for TasksCfg {
+    fn default() -> Self {
+        Self {
+            path: String::new(),
+            max_chain: 8,
+        }
+    }
 }
 
 /// DECIDED (Dec 3): three levels, default private. The owner assigns; windups only suggest.

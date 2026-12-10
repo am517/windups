@@ -10,6 +10,7 @@ pub mod config;
 pub mod connected;
 pub mod connected_cli;
 pub mod credits;
+pub mod dates;
 pub mod entries;
 pub mod facets;
 pub mod facts;
@@ -21,7 +22,9 @@ pub mod maps;
 pub mod mentions;
 pub mod people;
 pub mod photos;
+pub mod queue;
 pub mod receive;
+pub mod routing;
 pub mod sensitivity;
 #[cfg(unix)]
 pub mod serve;

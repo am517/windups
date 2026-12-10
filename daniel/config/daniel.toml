@@ -63,6 +63,8 @@ personality = ""
 # apart from the catalogs. Empty path = tasks.db in Daniel's folder.
 [tasks]
 path = ""
+# Longest chain of tasks one completion may lead to before routing stops (a loop guard).
+max_chain = 8
 
 # DECIDED (Dec 3): public, private, secret; default private. The owner assigns; windups only
 # suggest. Daniel enforces clearance on reads. Missing names default to private.

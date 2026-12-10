@@ -19,6 +19,8 @@ pub fn begin(c: &Connection, e: &Entry, action: &str) -> Result<i64, String> {
     tasks::queue(
         c,
         &NewTask {
+            blocked_by: None,
+            caused_by: None,
             kind: "suzan",
             assigned_to: "suzan",
             action,
