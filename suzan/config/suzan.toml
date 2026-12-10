@@ -1,0 +1,34 @@
+# Suzan's config: where files go in the library, and where her undo log is kept.
+# Every setting and its default. Your own config.toml (in Suzan's folder, or --config PATH)
+# needs only what you change.
+
+[library]
+# The library folder everything is moved into (same default on macOS and Linux).
+root = "~/Windups Library"
+
+[layout]
+# Where each kind of file goes under the root. Placeholders: {title} {year} {show} {season}
+# {episode} {kind} {ext} {filename} (the original name) {stem} (the original name without its
+# extension); {season:02} and {episode:02} pad with zeros. A missing value is left out, along
+# with empty brackets around it. Characters a disk can't take (/ \ : * ? " < > |) are replaced.
+movie = "Movies/{title} ({year})/{title} ({year}).{ext}"
+episode = "TV/{show}/Season {season:02}/{show} - S{season:02}E{episode:02} - {title}.{ext}"
+# Anything else Daniel identified (music, a video, a show file...).
+other = "Other/{kind}/{title} ({year}).{ext}"
+# Files Jack could not identify yet still get ingested here, to be reviewed later.
+# Empty = leave them where they are.
+unidentified = "Unsorted/{filename}"
+
+[undo]
+# The undo log (JSON Lines, one line per move); empty = undo.jsonl in Suzan's folder.
+log = ""
+
+[daniel]
+# media.db; empty = the shared windups setting (~/.config/windups/windups.toml, database).
+media = ""
+# Daniel's operational tasks database; empty = Daniel's own setting (tasks.db in his folder).
+tasks = ""
+
+[safety]
+# Folders Suzan never moves files out of or into (read-only trees, docs/daniel_spec.md `9).
+read_only = []
