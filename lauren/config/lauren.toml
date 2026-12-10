@@ -1,0 +1,37 @@
+# Lauren's config: tags and cover art written into files from Daniel's records, through exiftool.
+# Every setting and its default. Your own config.toml (in Lauren's folder, or --config PATH)
+# needs only what you change.
+
+[exiftool]
+# The exiftool program: a name found on PATH, or a full path (macOS: brew install exiftool).
+path = "exiftool"
+# Keep exiftool's "<file>_original" backup beside each written file.
+keep_original = false
+
+[formats]
+# Extensions written as QuickTime/MP4 tags (iTunes-style ItemList atoms).
+quicktime = ["mp4", "m4v", "mov", "m4a", "m4b", "3gp"]
+# Extensions written as XMP (images). Anything else (mkv, webm, avi, mp3...) is skipped with the reason:
+# exiftool cannot write Matroska, WebM, AVI or MP3.
+xmp = ["jpg", "jpeg", "png", "tif", "tiff", "heic", "webp"]
+
+[art]
+# Embed the poster as cover art (QuickTime family only).
+embed = true
+# Download the poster from the URL in Daniel's record when no local copy is saved.
+fetch = true
+# Seconds before a download gives up, and the largest image taken.
+timeout_secs = 20
+max_bytes = 10000000
+
+[tags]
+# Longest short description (the MP4 desc atom); the full text goes to LongDescription.
+description_max = 255
+
+[daniel]
+# media.db; empty = the shared windups setting (~/.config/windups/windups.toml, database).
+media = ""
+
+[safety]
+# Folders Lauren never writes in (read-only trees, docs/daniel_spec.md `9).
+read_only = []
