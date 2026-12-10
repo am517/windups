@@ -5,6 +5,7 @@
 use crate::config::Config;
 use crate::mover::{self, How};
 use crate::rules::{self, Fallback, Rule};
+use crate::rules_edit;
 use crate::undo;
 use daniel::entries::{self, Entry};
 use rusqlite::Connection;
@@ -17,7 +18,7 @@ use windups::base::diagnostics;
 
 /// Usage line.
 pub fn usage() -> &'static str {
-    "usage: sally [--apply] [--dry-run] [--config PATH] [--db PATH] [-j] PATH... | sally undo [--run ID] [--apply] | sally fallback [TEMPLATE] [--unsorted DIR] | sally rules"
+    "usage: sally [--apply] [--dry-run] [--config PATH] [--db PATH] [-j] PATH... | sally undo [--run ID] [--apply] | sally fallback [TEMPLATE] [--unsorted DIR] | sally rules [edit [--editor CMD] | test FILE]"
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -35,6 +36,7 @@ struct Args {
     cmd: Cmd,
     run: Option<String>,
     unsorted: Option<String>,
+    editor: Option<String>,
     apply: bool,
     json: bool,
     config: Option<PathBuf>,
@@ -68,9 +70,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--config" => a.config = Some(val("--config")?.into()),
             "--db" => a.db = Some(val("--db")?.into()),
             "--run" if a.cmd == Cmd::Undo => a.run = Some(val("--run")?),
+            "--editor" if a.cmd == Cmd::Rules => a.editor = Some(val("--editor")?),
             "--unsorted" if a.cmd == Cmd::Fallback => a.unsorted = Some(val("--unsorted")?),
             f if f.starts_with('-') => return Err(format!("unknown flag: {f}\n{}", usage())),
-            p if matches!(a.cmd, Cmd::Sort | Cmd::Fallback) => a.paths.push(PathBuf::from(p)),
+            p if matches!(a.cmd, Cmd::Sort | Cmd::Fallback | Cmd::Rules) => {
+                a.paths.push(PathBuf::from(p))
+            }
             p => return Err(format!("unexpected argument: {p}\n{}", usage())),
         }
     }
@@ -119,7 +124,12 @@ pub fn run(args: &[String]) -> (String, i32) {
         Cmd::Sort => sort(&a, &cfg),
         Cmd::Undo => undo_run(&a, &cfg),
         Cmd::Fallback => fallback_cmd(&a, &cfg),
-        Cmd::Rules => rules_cmd(&cfg),
+        Cmd::Rules => match a.paths.first().and_then(|p| p.to_str()) {
+            None => rules_cmd(&cfg),
+            Some("edit") if a.paths.len() == 1 => rules_edit_cmd(&a, &cfg),
+            Some("test") if a.paths.len() == 2 => rules_test(&a, &cfg),
+            _ => Err(format!("rules takes edit or test FILE\n{}", usage())),
+        },
     });
     r.unwrap_or_else(|e| {
         diagnostics::error(Code::Failed, &e, json!({}));
@@ -544,6 +554,113 @@ fn report(
     (out, i32::from(failed > 0))
 }
 
+/// `sally rules edit`: edit the rules as TOML in the editor, store them only if valid.
+fn rules_edit_cmd(a: &Args, cfg: &Config) -> Result<(String, i32), String> {
+    let mut rdb = rules::open(&cfg.rules_db())?;
+    let current = rules::load(&rdb)?;
+    let editor = a.editor.clone().unwrap_or_else(rules_edit::editor);
+    let tmp = std::env::temp_dir().join(format!("sally-rules-{}.toml", std::process::id()));
+    let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let ended = rules_edit::session(
+        &mut rdb,
+        &current,
+        &mut |text| {
+            std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
+            rules_edit::run_editor(&editor, &tmp)?;
+            std::fs::read_to_string(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))
+        },
+        &mut |problems| {
+            eprintln!("sally: those rules were not saved:");
+            for p in problems {
+                eprintln!("  {p}");
+            }
+            interactive
+                && ask("Edit again? (y/n)", "y").is_ok_and(|r| r.to_lowercase().starts_with('y'))
+        },
+    );
+    let kept = tmp.exists();
+    let ended = ended?;
+    Ok(match ended {
+        rules_edit::Ended::Unchanged => {
+            let _ = std::fs::remove_file(&tmp);
+            ("sally: no changes; the rules stay as they were\n".into(), 0)
+        }
+        rules_edit::Ended::Saved(n) => {
+            let _ = std::fs::remove_file(&tmp);
+            (
+                format!("sally: saved {n} rule{}\n", if n == 1 { "" } else { "s" }),
+                0,
+            )
+        }
+        rules_edit::Ended::Abandoned(problems, _) => (
+            format!(
+                "sally: nothing was saved ({} problem{}); your edited text is kept at {}\n",
+                problems.len(),
+                if problems.len() == 1 { "" } else { "s" },
+                if kept {
+                    tmp.display().to_string()
+                } else {
+                    "(gone)".into()
+                }
+            ),
+            1,
+        ),
+    })
+}
+
+/// `sally rules test FILE`: which rule matches and where the file would go; nothing is moved.
+fn rules_test(a: &Args, cfg: &Config) -> Result<(String, i32), String> {
+    let file = daniel::queue::absolute(&a.paths[1]);
+    let rdb = rules::open(&cfg.rules_db())?;
+    let list = rules::load(&rdb)?;
+    let (_, media) = open(a, cfg)?;
+    let record = match media {
+        Some(c) => entries::under(&c, std::slice::from_ref(&file))?
+            .into_iter()
+            .find(|e| e.path == file),
+        None => None,
+    };
+    let known = match &record {
+        Some(e) if e.resolved() => format!(
+            "{} \"{}\"{}",
+            e.kind,
+            e.title,
+            e.year.map(|y| format!(" ({y})")).unwrap_or_default()
+        ),
+        Some(_) => "recorded by Daniel but not identified yet".to_string(),
+        None => "not recorded by Daniel; treated as not identified".to_string(),
+    };
+    let entry = record.unwrap_or_else(|| Entry {
+        path: file.clone(),
+        ..Entry::default()
+    });
+    let fb = rules::fallback(&rdb)?;
+    if fb.is_none() && rules::first_match(&list, &entry).is_none() {
+        return Err(rules::refusal(
+            &cfg.rules.suggest_fallback,
+            &rules::unsorted_beside(&cfg.rules.suggest_fallback, &cfg.rules.suggest_unsorted),
+        ));
+    }
+    let note = if fb.is_none() {
+        " (no fallback is set yet)"
+    } else {
+        ""
+    };
+    let fb = fb.unwrap_or(Fallback {
+        template: "/".into(),
+        unsorted: "/Unsorted".into(),
+    });
+    let (to, why) = rules::destination(&list, &fb, &entry);
+    Ok((
+        format!(
+            "{}\n    Daniel: {known}\n    decided by: {why}{note}\n    would go to: {}\n    nothing was moved\n",
+            file.display(),
+            to.display()
+        ),
+        0,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -613,5 +730,94 @@ mod tests {
         let (out, code) = run(&s(&["undo", "--apply", "--config", &cfg, "--db", &db]));
         assert_eq!(code, 0, "{out}");
         assert!(input.exists() && !landed.exists(), "{out}");
+    }
+
+    #[test]
+    fn rules_edit_validates_and_rules_test_shows_the_match_without_moving() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let cfg = root.join("sally.toml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "[rules]\ndatabase = \"{}\"\n",
+                root.join("sally.db").display()
+            ),
+        )
+        .unwrap();
+        let cfg = cfg.to_string_lossy().into_owned();
+        let good = root.join("good.toml");
+        let lib = root.join("lib");
+        std::fs::write(
+            &good,
+            format!(
+                "[[rule]]\nname = \"clips\"\next = \"mp4\"\ndestination = \"{}/Clips\"\n",
+                lib.display()
+            ),
+        )
+        .unwrap();
+        let bad = root.join("bad.toml");
+        std::fs::write(&bad, "[[rule]]\ndestination = \"relative\"\n").unwrap();
+
+        let (out, code) = run(&s(&[
+            "rules",
+            "edit",
+            "--editor",
+            &format!("cp {}", bad.display()),
+            "--config",
+            &cfg,
+        ]));
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("nothing was saved"), "{out}");
+        assert!(
+            run(&s(&["rules", "--config", &cfg]))
+                .0
+                .contains("no rules yet")
+        );
+
+        let (out, code) = run(&s(&[
+            "rules",
+            "edit",
+            "--editor",
+            &format!("cp {}", good.display()),
+            "--config",
+            &cfg,
+        ]));
+        assert_eq!((code, out.as_str()), (0, "sally: saved 1 rule\n"));
+        assert!(run(&s(&["rules", "--config", &cfg])).0.contains("1. clips"));
+        let (out, _) = run(&s(&["rules", "edit", "--editor", "true", "--config", &cfg]));
+        assert!(out.contains("no changes"), "{out}");
+
+        let file = root.join("in/Clip.mp4");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"x").unwrap();
+        let (out, code) = run(&s(&[
+            "rules",
+            "test",
+            &file.to_string_lossy(),
+            "--config",
+            &cfg,
+            "--db",
+            &root.join("media.db").to_string_lossy(),
+        ]));
+        assert_eq!(code, 0, "{out}");
+        assert!(
+            out.contains("rule 1 (clips)")
+                && out.contains(&format!("{}/Clips/Clip.mp4", lib.display())),
+            "{out}"
+        );
+        assert!(file.exists(), "nothing moved");
+        let other = root.join("in/x.avi");
+        let (out, code) = run(&s(&[
+            "rules",
+            "test",
+            &other.to_string_lossy(),
+            "--config",
+            &cfg,
+            "--db",
+            &root.join("media.db").to_string_lossy(),
+        ]));
+        assert_eq!(code, 1);
+        assert!(out.contains("no fallback location is set"), "{out}");
     }
 }

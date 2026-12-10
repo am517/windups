@@ -6,6 +6,7 @@ pub mod config;
 pub mod layout;
 pub mod mover;
 pub mod rules;
+pub mod rules_edit;
 pub mod undo;
 
 /// Sally's profile (who she is, what she does).

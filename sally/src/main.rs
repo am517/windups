@@ -15,7 +15,10 @@ fn main() {
                 "fallback",
                 "show or set where files go that match no rule (and Unsorted)",
             ),
-            ("rules", "list the rules in priority order"),
+            (
+                "rules",
+                "list the rules; rules edit changes them in your editor (saved only if valid); rules test FILE shows the match",
+            ),
         ];
         if as_json {
             println!(

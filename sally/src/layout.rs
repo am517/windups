@@ -45,6 +45,38 @@ fn value(e: &Entry, name: &str) -> Option<String> {
     })
 }
 
+/// The placeholders a template may use.
+pub const PLACEHOLDERS: &[&str] = &[
+    "century",
+    "decade",
+    "year",
+    "title",
+    "show",
+    "season",
+    "season:02",
+    "episode",
+    "episode:02",
+    "kind",
+    "ext",
+    "filename",
+    "stem",
+];
+
+/// Placeholders in `template` that Sally doesn't know.
+pub fn unknown_placeholders(template: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = template;
+    while let Some(i) = rest.find('{') {
+        let Some(j) = rest[i..].find('}') else { break };
+        let name = &rest[i + 1..i + j];
+        if !PLACEHOLDERS.contains(&name) {
+            out.push(name.to_string());
+        }
+        rest = &rest[i + j + 1..];
+    }
+    out
+}
+
 /// Makes one name safe: no separators or characters disks refuse, no leading dot, no trailing
 /// dot or space, not too long (the extension is kept).
 pub fn safe(name: &str) -> String {
