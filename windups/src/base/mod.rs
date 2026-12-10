@@ -18,6 +18,7 @@
 //! - `relationships`: `[relationships]` in config (assistant, matchmaker, database, llm); lookup and isolation fallbacks
 //! - `diagnostics` + `diag_codes`: `--diagnostics[=PATH]`, a JSON Lines run report on stderr for a debugging consumer
 //! - `flags`: universal `--windup`/`-w`, `--json`/`-j` and `--dry-run`/`-n`
+//! - `overlay`: a windup's config file, shipped defaults overlaid by the user's file
 //! - `help`: `-h/--help` (and `-h -j`): usage, commands, what I can and can't do
 pub mod audit;
 pub mod commands;
@@ -31,6 +32,7 @@ pub mod help;
 pub mod install;
 pub mod layout;
 pub mod migrate;
+pub mod overlay;
 pub mod personality;
 pub mod records;
 pub mod relationships;

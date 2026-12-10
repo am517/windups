@@ -5,6 +5,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
 const SCHEMA: &str = include_str!("../schema/tasks_001.sql");
+/// One open Suzan task per entry (a partial unique index).
+const ONE_OPEN_SUZAN: &str = include_str!("../schema/tasks_002.sql");
 
 fn err(e: rusqlite::Error) -> String {
     e.to_string()
@@ -28,6 +30,7 @@ pub fn open(path: &Path) -> Result<Connection, String> {
     c.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
         .map_err(|e| e.to_string())?;
     c.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
+    c.execute_batch(ONE_OPEN_SUZAN).map_err(|e| e.to_string())?;
     Ok(c)
 }
 
@@ -68,8 +71,25 @@ pub fn queue(c: &Connection, t: &NewTask) -> Result<i64, String> {
             t.source
         ],
     )
-    .map_err(err)?;
+    .map_err(|e| match open_suzan(c, t) {
+        Some(id) => format!("already_open: Suzan task {id} is still open for this entry"),
+        None => err(e),
+    })?;
     Ok(c.last_insert_rowid())
+}
+
+/// The open Suzan task for the same entry, if one blocks a new one.
+fn open_suzan(c: &Connection, t: &NewTask) -> Option<i64> {
+    if t.kind.trim() != "suzan" {
+        return None;
+    }
+    c.query_row(
+        "SELECT id FROM tasks WHERE kind = 'suzan' AND status IN ('pending', 'logged')
+         AND catalog IS ?1 AND record_id IS ?2",
+        params![t.catalog, t.record_id],
+        |r| r.get(0),
+    )
+    .ok()
 }
 
 /// The assignee acts and writes a log. The task must still be pending.
@@ -203,6 +223,20 @@ mod tests {
         )
         .unwrap();
         fail(&c, failed, "the path was missing").unwrap();
+        let one = NewTask {
+            kind: "suzan",
+            assigned_to: "suzan",
+            action: "move",
+            catalog: Some("media"),
+            record_id: Some(7),
+            dry_run: false,
+            source: "suzan",
+        };
+        let first = queue(&c, &one).unwrap();
+        let again = queue(&c, &one).unwrap_err();
+        assert!(again.starts_with("already_open"), "{again}");
+        settle(&c, first).unwrap();
+        queue(&c, &one).expect("a settled task no longer blocks");
         assert_eq!(status(&c, failed).unwrap(), "failed");
         let regen = queue_regeneration(&c, "media", 9, "re-embed chunk 9").unwrap();
         assert_eq!(status(&c, regen).unwrap(), "pending");
