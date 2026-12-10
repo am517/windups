@@ -25,8 +25,8 @@ Drafted Nov 20, 2026 by Grok Bot. Every name and role is taken from the repo's n
 | Name | Role | Personality | Status | Pos. |
 |---|---|---|---|---|
 | Jack | Gets metadata (facts only) for a media file; keeps it in jack.db and syncs to Daniel | Curiosity | active | 1 |
-| Lauren | Writes tags and embeds art from the database; gets Jack's file-editing code later | Artistic | stub | 3 |
-| Suzan | Writes pending changes to the file; at most one open task per entry | Persistent | stub | 4 |
+| Lauren | Writes tags and embeds art from the database; gets Jack's file-editing code later | Artistic | active | 3 |
+| Suzan | Writes pending changes to the file; at most one open task per entry | Persistent | active | 4 |
 | Mary | Short summaries of entries; runs before Tom, never blocks Larry | Articulate | stub | 5 |
 | Kate | Image conversion: JPEG to embed, JPEG XL to archive | Utilitarian | stub | 6 |
 | Tom | Vectors/embeddings for meaning search | Analytical | stub | 7 |
@@ -35,7 +35,7 @@ Drafted Nov 20, 2026 by Grok Bot. Every name and role is taken from the repo's n
 | Ruth | APA 7 work reference and work key | Academic | active (library) | — |
 | Steve | Searches the database (genres, people, dates, full text, meaning) | Eager | stub | 13 |
 | Sally | Organizes files (rename, move, sort); per her profile, takes over Jack's sorting | Orderly | stub | 14 |
-| Tammy | Super windup: ingests new media by orchestrating the others | Media Buff | stub | 15 |
+| Tammy | Super windup: ingests new media by orchestrating the others | Media Buff | active | 15 |
 | George | Backups: owns backups and checked snapshots, outside the windup folders (#28, unmerged) | Wily | proposed | — |
 | Charles | Downloads material on demand, only with an outstanding warrant; Daniel ingests first (PROPOSED, `docs/charles_spec.md`) | TBD | proposed | — |
 | Olivia | Timestamped subtitles by speech-to-text when missing (`docs/olivia_spec.md`) | Perky | stub | — |

@@ -51,8 +51,8 @@ None yet.
 | --- | --- | --- | --- | --- | --- |
 | Jack | fetches and verifies metadata for a file, keeps it in jack.db and syncs it to Daniel | Curiosity | active | 1 | 2026-10-28 |
 | Daniel | record keeper: owns the shared catalog (media.db), its schema and all writes to it; windups sync their records to him | Meticulous | active | 2 | 2026-10-28 |
-| Lauren | writes tags and embeds art from the database | Artistic | stub | 3 | 2026-11-05 |
-| Suzan | write-to-file; at most one open task per entry | Persistent | stub | 4 | 2026-11-05 |
+| Lauren | writes tags and embeds art from the database | Artistic | active | 3 | 2026-11-05 |
+| Suzan | write-to-file; at most one open task per entry | Persistent | active | 4 | 2026-11-05 |
 | Mary | summaries; runs before Tom only, never blocks Larry | Articulate | stub | 5 | 2026-10-28 |
 | Kate | image conversion: JPEG to embed, JPEG XL to archive | Utilitarian | stub | 6 | 2026-10-28 |
 | Tom | vectors/embeddings for meaning search | Analytical | stub | 7 | 2026-10-28 |
@@ -63,7 +63,7 @@ None yet.
 | Sammy | shared LLM thinking service (local or remote models) | Smart | stub | 12 | 2026-10-28 |
 | Steve | search the database | Eager | stub | 13 | 2026-11-05 |
 | Sally | organizes files (rename, move, sort) | Orderly | stub | 14 | 2026-11-05 |
-| Tammy | super windup: ingests new media by orchestrating the others | Media Buff | stub | 15 | 2026-11-05 |
+| Tammy | super windup: ingests new media by orchestrating the others | Media Buff | active | 15 | 2026-11-05 |
 | Margaret | directory of windups and their capabilities | Matchmaker | stub | 16 | 2026-10-28 |
 | Oliver | matchmaker; asks Ben to fetch and install a missing windup | Friendly | stub | 17 | 2026-10-28 |
 | Flora | user-facing talker and receptionist | Kindness | stub | 18 | 2026-11-05 |

@@ -36,3 +36,29 @@ Start from Jack's old `tagger.rs` / `art.rs` (in git history), one job per file:
 6. **Who calls her, and when**: after Daniel stores an entry, by Tammy, or only on a person's request?
 7. **Undo**: restoring a wrong write is wanted when the pre-write state exists (Nov 27). Does she save a file's existing tags (and art) before each write, and where: her own DB, a sidecar, or Daniel? Without that, the only repair is to clear the tags and re-tag from the identity.
 8. **Read-only trees in config**: how is a tree marked read-only? A list of paths in her config, or a flag Daniel keeps per catalog?
+
+
+## 7. Built (Dec 9, 2026): usage
+
+Lauren reads Daniel's media.db (read-only on a dry run) through `daniel::entries`: every file Daniel
+holds under the given paths, with its work. Code: `lauren/src/{cli,config,plan,exiftool,art,report}.rs`;
+settings: `lauren/config/lauren.toml`. Details and examples: `lauren/README.md`.
+
+```zsh
+lauren <folder>          # dry run (default): the tags and cover art she would write, per file
+lauren --apply <folder>  # write them with exiftool
+```
+
+- Tags (QuickTime ItemList for mp4/m4v/mov/m4a/m4b/3gp): title, date (or year, written raw), genre,
+  description (short and long), media type (Movie, TV Show), show, season, episode, ids in the comment.
+  Images get XMP (title, date, description, identifier). MKV, WebM, AVI and MP3 are skipped: exiftool
+  cannot write them (open question 4; mkvpropedit not added).
+- Cover art: the poster Daniel holds (local file, or its URL downloaded; JPEG/PNG only), MP4 family only.
+  If the write with art fails, she writes the tags again without it and reports the art as failed.
+- Only resolved entries (lifecycle unverified, incomplete, complete) are written (hard gate, `2).
+- Partial failures: `I saved X, but Y didn't work because N.` Missing exiftool on `--apply`:
+  `E_TOOL_MISSING`. Read-only folders: `[safety] read_only`.
+- After a write, `files.tagged_at` is stamped in Daniel's record.
+- Not built: her own `lauren.db` and action history, undo of a tag write (open question 7).
+- Coding Bot decided, pending Adam's review: the tag set above; no `_original` backup by default
+  (`[exiftool] keep_original = false`).

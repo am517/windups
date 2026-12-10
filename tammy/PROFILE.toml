@@ -4,13 +4,13 @@ summary = "Tammy is the super windup: she ingests new media by orchestrating the
 purpose = "Ingest new media by orchestrating the other windups."
 personality = "Media Buff"
 personality_status = "set (work in progress)"  # set = chosen by the owner ("work in progress" while names may change); proposed = a draft
-status = "stub"
+status = "active"
 command = "tammy -h -j"
 
 [[success_checks]]
 check = "an ingest run calls other windups rather than doing their jobs itself"
-pending = "stub: no test yet"
+test = "tammy/tests/ingest_bin.rs::modes_and_diagnostics_reach_every_step"
 
 [[success_checks]]
 check = "when Tammy cannot figure it out, she says so plainly and drops nothing"
-pending = "stub: no test yet"
+test = "tammy/tests/ingest_bin.rs::a_missing_windup_is_tool_missing_and_usage_is_two"

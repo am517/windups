@@ -22,3 +22,28 @@ Global only (base spec). Her own commands: **I don't know**.
 2. **Suzan vs Sally**: NAMES.md and the roster give Sally "organizes files (rename, move, sort)", and she takes over Jack's sorting. With Suzan now doing rename/move/organize, what is left for Sally (for example, deciding *where* things go while Suzan does the writing)?
 3. **Failure and retry**: a write fails (file busy, read-only disk). Keep the task open for Walter to send her back?
 4. **Originals**: back up the file (or its tag block) before writing, or rely on George's snapshots (which cover DBs, not media)?
+
+
+## 5. Built (Dec 9, 2026): usage
+
+Suzan reads Daniel's media.db through `daniel::entries` and moves each file into the library. Code:
+`suzan/src/{cli,config,layout,mover,undo,task}.rs`; settings: `suzan/config/suzan.toml`. Details:
+`suzan/README.md`.
+
+```zsh
+suzan <folder>          # dry run (default): where each file would go
+suzan --apply <folder>  # move
+suzan undo [--run ID] [--apply]   # reverse a run from the undo log
+```
+
+- Root `~/Windups Library`; patterns per kind in `[layout]` (movie, episode, other, unidentified).
+  Unidentified files go to `Unsorted/{filename}` so they are still ingested and can be reviewed.
+- Never overwrites: an existing target, or a path Daniel already records, is skipped and reported.
+- Tasks: each applied move opens a Suzan task in Daniel's tasks database, logs and settles it (or marks
+  it failed). `daniel/schema/tasks_002.sql` adds a partial unique index: at most one open Suzan task
+  per entry.
+- After a move Daniel's `files.path` is updated; if that fails the file is moved back.
+- Undo log: JSON Lines, one `move` line per move and one `undo` line per reversal; default
+  `undo.jsonl` in Suzan's folder.
+- Coding Bot decided, pending Adam's review: the default root and patterns; unidentified files are
+  moved to Unsorted; a dry run opens no task.
